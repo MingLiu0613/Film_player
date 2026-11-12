@@ -12,6 +12,12 @@ DDIA confirmed；Refactoring proceed；P0 安全网覆盖当前修改，未更�
 
 `python tools/validate.py --suite p1.2`：22 项通过。先验证缺少标记/循环的红测，随后定点 4 项及全量通过。真实呈现帧记录起点与终点，3× 短区间实际多轮回跳，标记未写入数据库；无效终点保留起点，定位中拒绝标记，长按 M 不重复，源切换清除状态。四种大小跳转在暂停/2× 下按区间边界处理，拖动区间内保留循环、区间外关闭。循环控制独立于引擎，仅新增打开/结束事件和即时绝对定位选项，P0 保持可用。Refactoring Review: proceed。
 
+## P1.3
+
+`python tools/validate.py --suite p1.3-final`：29 项计划范围回归。新增 5 项真实分析流程及 1 项多源/备份用例。验证约十万字多行文本、原回合更新而非追加、空文字保存、取消无比赛关联保留草稿、新回合/文件/关闭取消保护、输入焦点不触发快捷键、实际不可写路径失败后重试、离线读取与编辑、全散列错文件拒绝、乐观并发冲突及 SQLite 触发器造成事务回滚。同一游戏两源的 Round 严格三字段，备份恢复后原文含 CRLF 完整保留。
+
+长录像新增回归先复现 Qt 32 位信号溢出：3600000000 微秒无法传递；Loop 完成信号改传 Python 整数对象后，一小时起止标记、短循环、旧回归通过。Legacy Change Safety Review: characterized；Refactoring Review: proceed。当前源内切换已验证回合复用活动播放器，不重复读取全文件；跨源/重启重新打开仍核验完整身份。
+
 ## 验证边界
 
 原生 Qt 桌面应用，无 Web、Mobile、跨服务 API；Playwright、Chrome DevTools、Maestro、SEO/GEO、Knowledge Ingest、API Contract 均 not-needed。BDD traceable：`features/games.feature` 对应 `tests/test_games.py` 与 `tests/test_library.py`。GitNexus 无 MCP/索引，skipped；Trellis 未配置；未启动 Channel 或子 Agent。

@@ -2,7 +2,8 @@ from PySide6.QtCore import Qt, QEvent
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                                QHBoxLayout, QPushButton, QLabel, QSlider,
                                QFileDialog, QLineEdit, QTextEdit, QAbstractSpinBox,
-                               QDialog, QFormLayout, QDialogButtonBox, QComboBox)
+                               QDialog, QFormLayout, QDialogButtonBox, QComboBox,
+                               QSplitter, QPlainTextEdit)
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from .engine import Engine
 from .actions import Actions, Action, key_action, RATES
@@ -11,6 +12,7 @@ from .library import Store, LibraryError
 from .identity import Scanner
 from .game_dialog import GameDialog
 from .loop import Loop
+from .review import ReviewMixin
 
 
 def clock(us):
@@ -52,7 +54,7 @@ class JumpDialog(QDialog):
             self.accept()
 
 
-class Window(QMainWindow):
+class Window(ReviewMixin, QMainWindow):
     def __init__(self, settings=None, store=None):
         super().__init__()
         self.setWindowTitle('篮球录像')
@@ -63,6 +65,7 @@ class Window(QMainWindow):
         self.notice = ''
         self.game_id = self.source_id = self.record = None
         self._link_requested = self._hashing = False
+        self._verified_signature = None
         try:
             self.store = store or Store()
         except LibraryError as error:
@@ -72,7 +75,13 @@ class Window(QMainWindow):
         self.scanner.finished.connect(self._identity_ready)
         root = QWidget()
         self.setCentralWidget(root)
-        layout = QVBoxLayout(root)
+        outer = QHBoxLayout(root)
+        outer.setContentsMargins(0, 0, 0, 0)
+        self.splitter = QSplitter(Qt.Horizontal)
+        outer.addWidget(self.splitter)
+        content = QWidget()
+        self.splitter.addWidget(content)
+        layout = QVBoxLayout(content)
         layout.setContentsMargins(20, 16, 20, 16)
         layout.setSpacing(12)
         header = QHBoxLayout()
@@ -89,6 +98,10 @@ class Window(QMainWindow):
         self.game_button.clicked.connect(self.associate_game)
         self.game_button.setEnabled(self.store is not None)
         header.addWidget(self.game_button)
+        self.open_game_button = QPushButton('打开比赛')
+        self.open_game_button.clicked.connect(self.choose_game)
+        self.open_game_button.setEnabled(self.store is not None)
+        header.addWidget(self.open_game_button)
         self.settings_button = QPushButton('跳转设置')
         self.settings_button.clicked.connect(self.show_settings)
         header.addWidget(self.settings_button)
@@ -140,11 +153,12 @@ class Window(QMainWindow):
         self.engine = Engine(self.video.videoSink(), self)
         self.loop = Loop(self.engine, self)
         self.loop.changed.connect(self.refresh)
-        self.actions = Actions(self.engine, self.settings, self.loop)
+        self.setup_review()
+        self.actions = Actions(self.engine, self.settings, self.loop, self.before_action)
         self.engine.changed.connect(self.refresh)
         QApplication.instance().installEventFilter(self)
         self.setStyleSheet('''
-            QMainWindow, QDialog { background: #151719; color: #f0f1f2; }
+            QMainWindow, QDialog, QSplitter > QWidget { background: #151719; color: #f0f1f2; }
             QWidget { font-size: 14px; }
             QLabel { color: #d9dddf; }
             QPushButton, QComboBox { background: #292d30; color: #f0f1f2;
@@ -156,7 +170,7 @@ class Window(QMainWindow):
             QSlider::sub-page:horizontal { background: #b1d6c3; }
             QSlider::handle:horizontal { width: 16px; margin: -6px 0;
                 border-radius: 8px; background: #e0f2e7; }
-            QLineEdit { background: #222629; color: #f0f1f2; padding: 8px;
+            QLineEdit, QPlainTextEdit { background: #222629; color: #f0f1f2; padding: 8px;
                 border: 1px solid #68737a; border-radius: 4px; }
         ''')
         self.refresh()
@@ -165,6 +179,8 @@ class Window(QMainWindow):
         path, _ = QFileDialog.getOpenFileName(
             self, '打开本地录像', '', '录像 (*.mp4 *.mkv);;所有文件 (*)')
         if path:
+            if not self.guard_changes():
+                return
             gid = None
             if self.store:
                 try:
@@ -176,12 +192,14 @@ class Window(QMainWindow):
                     self.notice = str(error)
             self.open_video(path, gid)
 
-    def open_video(self, path, game_id=None):
+    def _load_video(self, path, game_id=None, scan_mode='link'):
         self.scanner.cancel()
+        self._verified_signature = None
         self.game_id, self.source_id = game_id, None
         self.record = self.store.load(game_id) if game_id and self.store else None
         self._link_requested = False
         self._hashing = False
+        self._scan_mode = scan_mode
         self.notice = ''
         self.engine.open(path)
         self._link_requested = bool(game_id)
@@ -191,14 +209,24 @@ class Window(QMainWindow):
     def associate_game(self, required=False):
         if not self.store:
             return False
+        if not required and not self.guard_changes():
+            return False
         try:
             dialog = GameDialog(self.store, self.game_id, self, required)
             if dialog.exec() != QDialog.Accepted:
                 return False
+            old_gid, old_sid = self.game_id, self.source_id
             self.scanner.cancel()
             self.game_id, self.source_id = dialog.game_id, None
             self.record = self.store.load(self.game_id) if self.game_id else None
             self._link_requested, self._hashing = bool(self.game_id), False
+            if self.game_id == old_gid and old_sid:
+                self.source_id, self._link_requested = old_sid, False
+                if self.selected_round:
+                    self.draft_revision = self.record.revision
+            elif self.selected_round:
+                self.selected_round, self.draft_revision = None, None
+                self.saved_text = ''
             self.notice = ''
             self.refresh()
             return bool(self.game_id)
@@ -208,6 +236,9 @@ class Window(QMainWindow):
             return False
 
     def _identity_ready(self, identity, error):
+        if self._scan_mode != 'link':
+            self.saved_identity_ready(identity, error)
+            return
         self._hashing = False
         self._link_requested = False
         if error:
@@ -216,9 +247,15 @@ class Window(QMainWindow):
             try:
                 self.source_id = self.store.link(self.game_id, identity, self.engine.duration_us)
                 self.record = self.store.load(self.game_id)
+                self._verified_signature = (identity['sha256'], identity['size'], identity['locator'])
                 self.notice = ''
             except LibraryError as problem:
                 self.notice = str(problem)
+        if self._save_when_ready:
+            self._save_when_ready = False
+            self.annotation.setReadOnly(False)
+            if self.source_id:
+                self.save_annotation()
         self.refresh()
 
     def show_settings(self):
@@ -227,6 +264,7 @@ class Window(QMainWindow):
 
     def refresh(self):
         engine = self.engine
+        self.update_review()
         self.loop_bar.setVisible(bool(self.loop.message or self.loop.interval or self.loop.start is not None))
         self.loop_status.setText(self.loop.message)
         self.cancel_mark.setVisible(self.loop.start is not None)
@@ -271,7 +309,7 @@ class Window(QMainWindow):
             focus = app.focusWidget()
             if not self.isActiveWindow() or app.activeModalWidget() or app.activePopupWidget() or self.composing:
                 return False
-            if isinstance(focus, (QLineEdit, QTextEdit, QAbstractSpinBox)):
+            if isinstance(focus, (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox)):
                 return False
             action = key_action(event.key(), event.modifiers())
             if action is not None:
@@ -283,7 +321,11 @@ class Window(QMainWindow):
         return super().eventFilter(watched, event)
 
     def closeEvent(self, event):
+        if not self.guard_changes():
+            event.ignore()
+            return
         self.scanner.cancel()
+        self.loop.reset()
         QApplication.instance().removeEventFilter(self)
         self.engine.close()
         event.accept()

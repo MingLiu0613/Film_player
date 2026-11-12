@@ -96,6 +96,15 @@ class LoopTests(unittest.TestCase):
         self.assertIsNone(self.window.loop.interval)
         self.assertFalse(self.engine.playing)
 
+    def test_long_recording_marks_preserve_integer_microseconds(self):
+        if not (SAMPLES / 'long-silent.mkv').exists():
+            self.skipTest('Generate the long timestamp fixture')
+        self.window.open_video(SAMPLES / 'long-silent.mkv')
+        wait(lambda: self.engine.ready)
+        self.make_loop(3600, 3602)
+        self.assertEqual(self.window.draft.start_time, 3600000000)
+        self.assertEqual(self.window.draft.end_time, 3602000000)
+
 
 if __name__ == '__main__':
     unittest.main()

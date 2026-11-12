@@ -23,6 +23,9 @@ def main():
                         '-itsoffset', '2', '-i', str(folder / 'h264-silent.mp4'),
                         '-i', str(folder / 'h264-aac.mp4'), '-map', '0:v', '-map', '1:a',
                         '-c', 'copy', '-t', '8', str(folder / f'offset.{container}')], check=True)
+    subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi',
+                    '-i', 'color=size=160x90:rate=1', '-t', '3700', '-c:v', 'libx264',
+                    '-preset', 'ultrafast', '-g', '1', '-an', str(folder / 'long-silent.mkv')], check=True)
 
 
 if __name__ == '__main__':

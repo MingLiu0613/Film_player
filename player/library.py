@@ -68,7 +68,13 @@ class Store:
             ids = set()
             for source in data['sources']:
                 sid = source['source_id']
-                if sid in ids or not isinstance(source['rounds'], list) or source['duration_us'] <= 0:
+                if (not isinstance(sid, str) or not sid or sid in ids
+                        or not isinstance(source['rounds'], list)
+                        or type(source['duration_us']) is not int or source['duration_us'] <= 0
+                        or type(source['size']) is not int or source['size'] <= 0
+                        or not isinstance(source['sha256'], str) or len(source['sha256']) != 64
+                        or any(c not in '0123456789abcdef' for c in source['sha256'])
+                        or not isinstance(source['locator'], str) or not isinstance(source['name'], str)):
                     raise ValueError()
                 ids.add(sid)
                 for item in source['rounds']:
@@ -178,6 +184,8 @@ class Store:
         self._update(game_id, change)
 
     def backup(self, destination):
+        if Path(destination).resolve() == self.path.resolve():
+            raise LibraryError('备份目标必须与当前数据库不同。')
         try:
             with self._connect() as original, sqlite3.connect(destination) as target:
                 original.backup(target)

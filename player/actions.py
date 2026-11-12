@@ -33,12 +33,15 @@ def key_action(key, modifiers):
 
 
 class Actions:
-    def __init__(self, engine, settings=None, loop=None):
+    def __init__(self, engine, settings=None, loop=None, before=None):
         self.engine = engine
         self.settings = settings
         self.loop = loop
+        self.before = before
 
     def dispatch(self, action, value=None):
+        if self.before and not self.before(action, value):
+            return
         if self.loop and action in (Action.MARK, Action.CANCEL_START, Action.EXIT_LOOP):
             {Action.MARK: self.loop.mark, Action.CANCEL_START: self.loop.cancel_start,
              Action.EXIT_LOOP: self.loop.disable}[action]()

@@ -5,7 +5,7 @@ from PySide6.QtCore import QObject, Signal
 class Loop(QObject):
     changed = Signal()
     began = Signal()
-    completed = Signal(int, int)
+    completed = Signal(object, object)  # Source microseconds exceed Qt's 32-bit int.
 
     def __init__(self, engine, parent=None):
         super().__init__(parent)

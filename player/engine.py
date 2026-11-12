@@ -220,3 +220,9 @@ class Engine(QObject):
     def close(self):
         self.ready = self.loading = False
         self._dispose_media()
+        self.source = None
+        self._video_duration_us = 0
+        self._origin_us = None
+        self.presented_position_us = 0
+        self.error = ''
+        self.changed.emit()

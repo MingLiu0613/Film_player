@@ -1,5 +1,17 @@
 # 开发验证经验
 
+## LESSON-20261112-qt-time-signal：微秒时间不能经过 Qt 32 位 int 信号
+
+- Date: 2026-11-12
+- Tags: qt, source-time, loops
+- Applicable scenarios: 长比赛的标记、区间循环与分析持久化。
+- Severity: high
+- Source: P1 一小时真实长样片的失败回归。
+- Problem: Signal(int, int) 在约 35 分钟后无法传递微秒时间，编辑区不能收到回合。
+- Root cause: Python int 被信号签名限制为 C++ 32 位 signed int。
+- Fix: 区间信号传递 Python 整数对象，数据库保留整数微秒。
+- Prevention: 同时覆盖短视频与大于 2^31 微秒的真实媒体标记，不能只测试较小时间。
+
 ## LESSON-20261112-local-fixtures：受限 Windows 会话的测试临时目录
 
 - Date: 2026-11-12
