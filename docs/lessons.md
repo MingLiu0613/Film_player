@@ -1,5 +1,29 @@
 # 开发验证经验
 
+## LESSON-20261112-association-mode：关联新比赛必须切换身份核验上下文
+
+- Date: 2026-11-12
+- Tags: qt, identity, drafts
+- Applicable scenarios: 重开已保存回合后改变比赛关联。
+- Severity: medium
+- Source: P1 最终状态切换回归。
+- Problem: 关联新比赛仍走旧回合的恢复回调，关联无法完成。
+- Root cause: scanner 模式与旧的 opening_saved 上下文没有随关联一起重置。
+- Fix: 明确改为 link 模式并清除旧恢复上下文；核验期间禁用比赛关联入口。
+- Prevention: 不只覆盖首次打开路径，还测试恢复、重关联、失败和重试的交替状态；保留真实对话框回归。
+
+## LESSON-20261112-versioned-build：构建不应清理用户正在运行的目录
+
+- Date: 2026-11-12
+- Tags: windows, pyinstaller, build
+- Applicable scenarios: 用户运行旧版时交付新版桌面程序。
+- Severity: high
+- Source: P1 构建目录清理遇到旧进程 DLL 文件锁。
+- Problem: 固定 dist 目录的 clean collect 会先删除部分未锁定文件，再在锁定 DLL 处失败。
+- Root cause: 把运行中的分发目录当作可清理的构建临时目录。
+- Fix: 每次写入独立版本目录，记录 latest-build.txt；补回缺失同版本依赖且保持旧 exe 哈希与进程。
+- Prevention: 构建输出与活动分发目录隔离，不要求用户为正常构建关闭正在使用的旧版，不用终止进程绕过文件锁。
+
 ## LESSON-20261112-qt-time-signal：微秒时间不能经过 Qt 32 位 int 信号
 
 - Date: 2026-11-12

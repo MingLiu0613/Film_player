@@ -65,6 +65,9 @@ class Store:
             data = json.loads(row['document'])
             if not isinstance(data['name'], str) or not data['name'].strip() or not isinstance(data['sources'], list):
                 raise ValueError()
+            if (type(row['revision']) is not int or row['revision'] <= 0
+                    or any(not isinstance(data.get(key, ''), str) for key in ('date', 'competition', 'home', 'away'))):
+                raise ValueError()
             ids = set()
             for source in data['sources']:
                 sid = source['source_id']

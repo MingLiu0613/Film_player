@@ -1,6 +1,6 @@
 # 篮球录像
 
-本地桌面播放器，交付范围为 P0.1–P0.3。产品基线见 [PRD v2.1](docs/PRD-v2.1.md)。已有下载工具及本地录像保留在 `filmroom/`，播放器不依赖 libtorrent。
+本地桌面播放器，已实现 P0 与 P1.1–P1.4。最新产品基线见 [PRD v2.3](docs/PRD-v2.3.md)，P1 实测与待实机项目见 [验证记录](docs/P1-VALIDATION.md)。已有下载工具及本地录像保留在 `filmroom/`，播放器不依赖 libtorrent。
 
 ## Windows
 
@@ -24,7 +24,7 @@ python3.13 -m venv .venv
 
 这是直接运行源码的原生桌面应用，无需 Node、Web 服务或系统播放器。创建环境、安装固定依赖即完成运行环境构建。两端使用同一分支，提交后在另一台电脑 `git pull --ff-only`；首次使用 `git clone <你的仓库地址>`，然后进入克隆目录执行以上命令。不要复制 `.venv`。
 
-本地分支为 `feature/p0-player`。本目录起初没有 Git 仓库，现已初始化；尚未提供 GitHub 地址，因此没有配置 origin 或推送。拿到空 GitHub 仓库后执行 `git remote add origin <仓库地址>` 和 `git push -u origin feature/p0-player`。另一台电脑执行 `git clone -b feature/p0-player <仓库地址>`。如果远端已有历史，先 fetch 并检查历史，避免强制覆盖。
+当前分支为 `feature/p1-analysis`，P0 保留在 `feature/p0-player`。尚未提供 GitHub 地址，因此没有配置 origin 或推送。拿到空 GitHub 仓库后执行 `git remote add origin <仓库地址>` 和 `git push -u origin feature/p1-analysis`。另一台电脑执行 `git clone -b feature/p1-analysis <仓库地址>`。如果远端已有历史，先 fetch 并检查历史，避免强制覆盖。
 
 ## 构建独立桌面应用
 
@@ -34,17 +34,17 @@ python3.13 -m venv .venv
 # Windows
 .\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
 .\.venv\Scripts\python.exe tools/build.py
-.\dist\BasketballFilm\BasketballFilm.exe
+& (Get-Content .\dist\latest-build.txt)
 ```
 
 ```bash
 # macOS
 .venv/bin/python -m pip install -r requirements-build.txt
 .venv/bin/python tools/build.py
-open dist/BasketballFilm.app
+open "$(cat dist/latest-build.txt)"
 ```
 
-Windows 分发时复制整个 `dist/BasketballFilm/`，其中 `_internal/` 包含 Qt 插件、FFmpeg 库及依赖，不能只复制 exe。Mac 复制整个 `.app`。源码和构建产物都只读取用户自己选择的录像；未集成云端服务。
+每次构建写入独立的 `dist/p1-时间戳/`，具体启动位置写入本地 `dist/latest-build.txt`，避免清理正在使用的旧版本。Windows 分发时复制该次构建的整个 `BasketballFilm/`，其中 `_internal/` 包含 Qt 插件、FFmpeg 库及依赖，不能只复制 exe。Mac 复制整个 `.app`。
 
 ## 操作与验收
 
@@ -62,7 +62,27 @@ Windows 分发时复制整个 `dist/BasketballFilm/`，其中 `_internal/` 包�
 6. 选择 2×，按小跳仍前进源视频 3 秒。快速连续三次方向键累计 9 秒；Shift 组合不额外加小跳。靠近头尾验证范围限制、末尾画面及重新播放。
 7. 有音轨、无音轨样片均用界面和键盘切遍八档；有音轨在每档人工检查声音和画面同步，交替变速、暂停、跳转，确认状态不变。编辑设置时输入方括号、空格、方向键和中文，录像不应响应。
 
+## 回合分析（P1）
+
+1. 打开录像时，选择已有比赛、新建比赛或「稍后填写」。名称必填，日期、赛事、主客队选填。顶部比赛按钮可补填信息或修改关联；关联只影响当前录像的后续保存，旧比赛的已保存回合仍保留。
+2. 在播放或暂停时按 **M** 记起点，定位到更晚画面再按 **M**，立即从起点开始循环。第二次位置须晚于第一次；长按只记一次，画面正在定位时会提示等待。「取消起点」清除未确认标记，「关闭循环」从当前位置继续。
+3. 循环中大小快进到达或越过终点直接回起点，不结转余量；快退到达或越过起点停在起点，继续后退也停在起点。循环、速度、原有播放 / 暂停状态保持。拖动到区间外退出循环，拖动到区间内保留。
+4. 确认区间后右侧显示分析编辑区，支持长篇、多行、空行。点击 **保存分析** 才将回合写入当前比赛，也允许先保存空文字。无比赛时会提示关联，取消或失败保留输入。编辑框和中文输入法优先处理所有按键。
+5. **打开比赛** 恢复已保存回合。右侧「本场回合」按源录像分组、组内按起点排序；同起点按保存顺序显示。点击回合即定位并循环，分析同步切换；补写后保存更新原回合。区间显示到毫秒，内部保存整数微秒，取自实际呈现帧。
+6. 开始新回合、切换回合 / 录像、正常关闭前，文字有修改会询问保存、放弃或返回编辑。保存失败保持原区间和文字，可重试。并发更新冲突时先复制草稿，再重新打开比赛、粘贴并保存，避免覆盖另一处更新。
+7. 原录像缺失时，列表和分析仍可阅读、编辑和保存。用 **重新定位录像** 选择原文件的完整副本；核验大小与完整 SHA-256，错误副本不会改写原引用。
+
+首次关联与重开录像时会后台核验完整身份，期间可继续播放和写分析。大型文件需要等待核验完成再保存新回合；本机约 8 GB 比赛核验约 63 秒。同一活动源内点击回合复用播放器，避免重复核验。修改比赛关联在核验完成后操作。
+
+## 本地数据与备份
+
+每场比赛在 SQLite 只有一行记录，内含按源 ID 分组的回合；每个 Round 只有 `start_time`、`end_time`、`annotate`。数据库名为 `library.sqlite3`，保存在 Qt 的标准用户应用数据目录（`AppLocalDataLocation`）。跳转设置仍存标准用户配置目录。开发测试可用 `BASKETBALLFILM_LIBRARY` 指向隔离数据库。
+
+备份前正常关闭应用，将 `library.sqlite3` 复制到独立位置；录像原文件另行备份。代码克隆不包含比赛数据或录像；跨机器迁移这些本地文件后，在比赛中重新定位录像。SQLite 库版本为 1，损坏或未知版本会报错而不重建覆盖。回滚源码可 `git switch feature/p0-player` 后重新运行 / 构建；先备份 P1 数据库，不删除用户数据。
+
 ## 自动验证
+
+本项目测试不使用 `computer-use`。使用 unittest / QTest 驱动真实 Qt、FFmpeg 和 SQLite，配合本地原生依赖检查、构建与隔离数据库 smoke；实际用户操作验收按下面的清单执行。
 
 安装 FFmpeg（仅测试样片生成需要，应用运行不需要）：Windows `winget install --id Gyan.FFmpeg -e`；macOS `brew install ffmpeg`。
 
@@ -70,12 +90,17 @@ Windows 分发时复制整个 `dist/BasketballFilm/`，其中 `_internal/` 包�
 # macOS 将下列 .venv\Scripts\python.exe 换成 .venv/bin/python
 .\.venv\Scripts\python.exe tools/make_samples.py
 .\.venv\Scripts\python.exe tools/probe_backend.py .local/samples/h264-aac.mkv .local/samples/h264-silent.mkv .local/samples/h264-aac.mp4 .local/samples/h264-silent.mp4 --report .local/reports/backend.json
-.\.venv\Scripts\python.exe tools/validate.py --suite p0
+.\.venv\Scripts\python.exe tools/validate.py --suite p1-final
+.\.venv\Scripts\python.exe -m tools.smoke_p1 .local/samples/h264-aac.mkv --report .local/reports/p1-synthetic.json
 ```
 
 测试需要登录桌面会话，执行期间会短暂显示测试窗口。样片与报告留本地，报告生成中文同名汇总。完整比赛探测可以将 `probe_backend.py` 的文件参数替换成自己的录像路径；报告不记录录像路径。
 
 也可对实际应用适配层执行 `python -m tools.check_game <录像路径> --report .local/reports/full-game-adapter.json`。Windows 打包后执行 `python tools/check_windows_bundle.py` 检查 Qt 原生依赖是否可加载。构建脚本只清理构建子进程 PATH，防止开发机的其他工具 DLL 混入，不修改系统代理或环境变量。
+
+完整 P1 桌面验收：`python -m tools.smoke_p1 <完整比赛路径> --report .local/reports/p1-full-game.json`。它使用隔离数据库，验证 10 分钟附近循环、四种边界跳转、2× 保持、两次保存、长文本、重开窗口 / 数据库与列表更新；原录像只读。Mac 将 `python` 替换为 `.venv/bin/python`，运行同一命令。
+
+双平台人工验收：用 00:10:00–00:10:12 循环，暂停在 00:10:10 快进 5 秒、30 秒均回起点；从 00:10:02 快退 5 秒、30 秒停在起点，重复快退仍不越界。先保存 00:12:00 再保存 00:03:00 的回合，确认列表反序排列、点击即循环、编辑保存不新增数量。再保存同场另一源的回合，确认仍一条比赛记录且点击打开正确文件。验证重启、丢失原文件、错误重新定位、取消切换和长文本原文保留。P0 四种容器/音轨组合、八档与六键组合继续按上文步骤回归。
 
 ## 引擎与扩展边界
 
@@ -89,4 +114,4 @@ Qt Multimedia **6.12.0** / PySide6 **6.12.0**，固定 `QT_MEDIA_BACKEND=ffmpeg`
 
 ## 当前验证边界
 
-macOS 尚待实机验收。合成音频的解码输出不等于人工音画同步验收。详细结果将记录在 `docs/VALIDATION.md`。媒体、机器路径、虚拟环境、构建产物、报告和下载状态均不提交。
+macOS 尚待实机验收。合成音频的解码输出不等于人工音画同步验收。P0 结果见 `docs/VALIDATION.md`，P1 结果见 `docs/P1-VALIDATION.md`。媒体、机器路径、虚拟环境、构建产物、报告和下载状态均不提交。

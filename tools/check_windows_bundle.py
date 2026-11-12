@@ -9,13 +9,19 @@ from pathlib import Path
 def main():
     if sys.platform != 'win32':
         raise SystemExit('This DLL probe is Windows-only; use README on macOS.')
-    base = Path('dist/BasketballFilm/_internal').resolve()
+    latest = Path('dist/latest-build.txt')
+    executable = Path(latest.read_text(encoding='utf-8').strip()) if latest.exists() else Path('dist/BasketballFilm/BasketballFilm.exe')
+    if not executable.resolve().is_relative_to(Path('dist').resolve()):
+        raise SystemExit('Build path must remain inside dist')
+    base = executable.resolve().parent / '_internal'
     directories = [os.add_dll_directory(str(base / part)) for part in ('', 'PySide6', 'shiboken6')]
     handles = []
     result = {}
     for name in ('QtWidgets', 'QtMultimedia', 'QtMultimediaWidgets'):
         handles.append(ctypes.WinDLL(str(base / 'PySide6' / f'{name}.pyd')))
         result[name] = 'loaded'
+    handles.append(ctypes.WinDLL(str(base / '_sqlite3.pyd')))
+    result['SQLite'] = 'loaded'
     icu = ctypes.WinDLL('icuuc.dll')
     location = ctypes.create_unicode_buffer(32768)
     get_filename = ctypes.windll.kernel32.GetModuleFileNameW

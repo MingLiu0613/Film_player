@@ -95,6 +95,7 @@ class Window(ReviewMixin, QMainWindow):
         self.open_button.clicked.connect(self.choose_file)
         header.addWidget(self.open_button)
         self.game_button = QPushButton('关联比赛')
+        self.game_button.setToolTip('补填比赛信息或修改当前录像的比赛关联')
         self.game_button.clicked.connect(self.associate_game)
         self.game_button.setEnabled(self.store is not None)
         header.addWidget(self.game_button)
@@ -108,6 +109,7 @@ class Window(ReviewMixin, QMainWindow):
         layout.addLayout(header)
         self.video = QVideoWidget()
         self.video.setFocusPolicy(Qt.StrongFocus)
+        self.video.setToolTip('M 标记起点 / 终点；空格播放 / 暂停')
         layout.addWidget(self.video, 1)
         self.message = QLabel('选择本地 MP4 或 MKV，开始看球。')
         self.message.setTextFormat(Qt.PlainText)
@@ -170,6 +172,9 @@ class Window(ReviewMixin, QMainWindow):
             QSlider::sub-page:horizontal { background: #b1d6c3; }
             QSlider::handle:horizontal { width: 16px; margin: -6px 0;
                 border-radius: 8px; background: #e0f2e7; }
+            QListWidget { background: #222629; color: #f0f1f2; border: 1px solid #68737a; }
+            QListWidget::item { padding: 8px; }
+            QListWidget::item:selected { background: #b1d6c3; color: #151719; }
             QLineEdit, QPlainTextEdit { background: #222629; color: #f0f1f2; padding: 8px;
                 border: 1px solid #68737a; border-radius: 4px; }
         ''')
@@ -217,6 +222,8 @@ class Window(ReviewMixin, QMainWindow):
                 return False
             old_gid, old_sid = self.game_id, self.source_id
             self.scanner.cancel()
+            self._scan_mode = 'link'
+            self._opening_saved = None
             self.game_id, self.source_id = dialog.game_id, None
             self.record = self.store.load(self.game_id) if self.game_id else None
             self._link_requested, self._hashing = bool(self.game_id), False
@@ -273,6 +280,7 @@ class Window(ReviewMixin, QMainWindow):
             self._hashing = True
             self.scanner.start(engine.source.path)
         self.game_button.setText(self.record.data['name'][:18] if self.record else '关联比赛')
+        self.game_button.setEnabled(self.store is not None and not self._hashing and not self._opening_saved)
         self.play_button.setEnabled(engine.ready)
         self.timeline.setEnabled(engine.ready)
         self.speed.setEnabled(engine.ready)

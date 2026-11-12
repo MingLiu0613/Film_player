@@ -3,7 +3,7 @@ import unittest
 import uuid
 from pathlib import Path
 from unittest.mock import patch
-from PySide6.QtCore import Qt, QEvent
+from PySide6.QtCore import Qt, QEvent, QTimer
 from PySide6.QtTest import QTest
 from player.ui import Window
 from player.library import Store, Round, LibraryError
@@ -42,6 +42,7 @@ class AnalysisTests(unittest.TestCase):
 
     def test_long_text_atomic_save_restart_update_and_empty_round(self):
         self.draft()
+        self.assertEqual(self.store.load(self.gid).data['sources'][0]['rounds'], [])
         text = ('长篇分析，保留空行。\n第二行。\n\n' * 6000) + '末行'
         self.window.annotation.setPlainText(text)
         self.assertTrue(self.window.save_annotation())
@@ -126,6 +127,55 @@ class AnalysisTests(unittest.TestCase):
             self.store.save_round(self.gid, source_id, Round(1000000, 2000000, '不得落库'))
         record = self.store.load(self.gid)
         self.assertEqual(Store.source(record.data, source_id)['rounds'][0]['annotate'], '原文')
+
+    def test_first_save_association_dialog_keeps_text_and_saves_after_hash(self):
+        self.draft(game=False)
+        self.window.annotation.setPlainText('先写分析\n再关联比赛')
+        def choose_existing():
+            dialog = APP.activeModalWidget()
+            dialog.choice.setCurrentIndex(dialog.choice.findData(self.gid))
+            dialog.save()
+        QTimer.singleShot(30, choose_existing)
+        self.window.save_annotation()
+        wait(lambda: self.window.selected_round is not None)
+        self.assertEqual(self.window.game_id, self.gid)
+        self.assertFalse(self.window.dirty)
+        self.assertEqual(self.store.load(self.gid).data['sources'][0]['rounds'][0]['annotate'], '先写分析\n再关联比赛')
+
+    def test_changing_association_after_reopening_round_links_new_game(self):
+        self.draft()
+        self.window.annotation.setPlainText('原比赛回合')
+        self.assertTrue(self.window.save_annotation())
+        sid = self.window.source_id
+        self.window.engine.close()
+        self.window.open_round(self.gid, sid, 0)
+        wait(lambda: self.window._opening_saved is None)
+        other = self.store.create(name='另一场比赛')
+        def choose_other():
+            dialog = APP.activeModalWidget()
+            if hasattr(dialog, 'choice'):
+                dialog.choice.setCurrentIndex(dialog.choice.findData(other))
+                dialog.save()
+            elif dialog:
+                dialog.reject()
+        def stop_waiting_dialog():
+            dialog = APP.activeModalWidget()
+            if dialog:
+                dialog.reject()
+        self.assertFalse(self.window.dirty)
+        timeout = QTimer(self.window)
+        timeout.setSingleShot(True)
+        timeout.timeout.connect(stop_waiting_dialog)
+        timeout.start(2500)
+        QTimer.singleShot(30, choose_other)
+        try:
+            self.assertTrue(self.window.associate_game())
+        finally:
+            timeout.stop()
+        wait(lambda: self.window.source_id is not None)
+        self.assertEqual(self.window.game_id, other)
+        self.assertEqual(self.store.load(other).data['sources'][0]['rounds'], [])
+        self.assertEqual(self.store.load(self.gid).data['sources'][0]['rounds'][0]['annotate'], '原比赛回合')
 
 
 if __name__ == '__main__':

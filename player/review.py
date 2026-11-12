@@ -1,7 +1,9 @@
 """Draft editing and recovery orchestration; playback remains in Engine/Loop."""
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QLabel, QPushButton, QPlainTextEdit,
-                               QMessageBox, QFileDialog, QDialog, QComboBox, QDialogButtonBox)
+                               QMessageBox, QFileDialog, QDialog, QComboBox, QDialogButtonBox,
+                               QListWidget, QListWidgetItem)
+from PySide6.QtGui import QColor
 from .library import Round, Store, LibraryError
 from .actions import Action
 
@@ -9,7 +11,7 @@ from .actions import Action
 def interval_text(round_value):
     def fmt(us):
         seconds = us // 1000000
-        return f'{seconds // 3600:02}:{seconds // 60 % 60:02}:{seconds % 60:02}'
+        return f'{seconds // 3600:02}:{seconds // 60 % 60:02}:{seconds % 60:02}.{us // 1000 % 1000:03}'
     return f'{fmt(round_value.start_time)} — {fmt(round_value.end_time)}'
 
 
@@ -24,6 +26,16 @@ class ReviewMixin:
         self.review_panel.setMinimumWidth(260)
         column = QVBoxLayout(self.review_panel)
         column.setContentsMargins(12, 16, 16, 16)
+        self.list_title = QLabel('本场回合')
+        column.addWidget(self.list_title)
+        self.round_list = QListWidget()
+        self.round_list.setAccessibleName('本场回合列表')
+        self.round_list.setMinimumHeight(100)
+        self.round_list.setMaximumHeight(240)
+        self.round_list.itemClicked.connect(self.choose_round_item)
+        self.round_list.itemActivated.connect(self.choose_round_item)
+        column.addWidget(self.round_list)
+        self._list_signature = self._list_selection = None
         self.analysis_title = QLabel('回合分析')
         column.addWidget(self.analysis_title)
         self.interval_label = QLabel()
@@ -52,12 +64,53 @@ class ReviewMixin:
 
     def update_review(self):
         active = self.draft is not None
-        self.review_panel.setVisible(active)
+        has_rounds = bool(self.record and any(s['rounds'] for s in self.record.data['sources']))
+        self.update_round_list()
+        self.review_panel.setVisible(active or has_rounds)
+        self.round_list.setVisible(has_rounds)
+        self.list_title.setVisible(has_rounds)
+        for widget in (self.annotation, self.save_button, self.analysis_title, self.interval_label):
+            widget.setVisible(active)
         self.annotation.setEnabled(active)
         self.save_button.setEnabled(active and self.store is not None and not self._save_when_ready)
         self.interval_label.setText(interval_text(self.draft) if active else '')
         self.analysis_title.setText('回合分析 · 未保存' if self.dirty else '回合分析')
         self.relink_button.setVisible(bool(self.selected_round) and not self.engine.ready)
+
+    def update_round_list(self):
+        signature = (self.game_id, self.record.revision) if self.record else None
+        if signature != self._list_signature:
+            self.round_list.clear()
+            if self.record:
+                for source in self.record.data['sources']:
+                    if not source['rounds']:
+                        continue
+                    header = QListWidgetItem(source['name'])
+                    header.setFlags(Qt.NoItemFlags)
+                    header.setForeground(QColor('#bfc8cd'))
+                    self.round_list.addItem(header)
+                    for index, value in sorted(enumerate(source['rounds']), key=lambda pair: (pair[1]['start_time'], pair[0])):
+                        item = QListWidgetItem(interval_text(Round(**value)))
+                        item.setData(Qt.UserRole, (self.game_id, source['source_id'], index))
+                        item.setToolTip(source['name'])
+                        self.round_list.addItem(item)
+            self._list_signature = signature
+            self._list_selection = object()
+        if self._list_selection != self.selected_round:
+            self.round_list.setCurrentRow(-1)
+            for i in range(self.round_list.count()):
+                item = self.round_list.item(i)
+                if item.data(Qt.UserRole) == self.selected_round and self.selected_round is not None:
+                    self.round_list.setCurrentItem(item)
+                    break
+            self._list_selection = self.selected_round
+
+    def choose_round_item(self, item):
+        selection = item.data(Qt.UserRole)
+        if selection is not None:
+            self.open_round(*selection)
+            self._list_selection = object()
+            self.update_round_list()
 
     def clear_draft(self):
         self.draft = self.selected_round = None

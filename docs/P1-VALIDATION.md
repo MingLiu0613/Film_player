@@ -18,6 +18,43 @@ DDIA confirmed；Refactoring proceed；P0 安全网覆盖当前修改，未更�
 
 长录像新增回归先复现 Qt 32 位信号溢出：3600000000 微秒无法传递；Loop 完成信号改传 Python 整数对象后，一小时起止标记、短循环、旧回归通过。Legacy Change Safety Review: characterized；Refactoring Review: proceed。当前源内切换已验证回合复用活动播放器，不重复读取全文件；跨源/重启重新打开仍核验完整身份。
 
+## P1.4 与整体验收
+
+`python tools/validate.py --suite p1-final`：34 项通过，包含全部 P0 和 P1 回归。列表红测先证明缺少入口，新增定点验证按起点排序、相同起点稳定保存顺序、源分组顺序、点击 3 分钟/12 分钟的回合循环、原回合更新、跨源打开正确 MP4、取消切换恢复原选中状态、源缺失仍有完整列表、错误副本拒绝及正确副本重新定位。
+
+另补实际关联对话框验收：先写分析再选择比赛，后台核验后完成保存且文字不丢。恢复回合后重新关联比赛的回归先发现旧核验模式未重置；修复后定点 7 项、累计 34 项通过，旧比赛回合未迁移或覆盖。Legacy characterized；Refactoring proceed。
+
+### 原生桌面 smoke
+
+`python -m tools.smoke_p1 <文件> --report <本地报告>` 使用真实窗口、解码器、数据库及全文件散列；数据只写 `.local/` 隔离数据库，录像只读。
+
+| 输入 | 本轮结果 |
+|---|---|
+| 130 秒 MKV / H.264 + AAC | passed；首次打开+身份核验 0.412 秒，60–72 秒循环，四种跳转、2× 保持、69004 字多行文本、两个回合、重开数据库和窗口、列表点击并更新原回合 |
+| 7366.776 秒完整比赛 MKV / H.264 High + HE-AAC，1080p59.94 | passed；首次打开+完整 SHA-256 核验 62.732 秒；约 10 分钟处呈现帧区间 `[599999000, 611995000)` 微秒，四种循环边界、2×、69004 字文本、两个回合、一条比赛记录、重开恢复及原回合更新 |
+| 3700 秒 H.264 无音轨 MKV | passed；一小时标记、3/12 分钟列表与相同起点排序，用于覆盖大于 Qt 32 位 int 的源时间 |
+| MP4 / H.264 + AAC 与无音轨 | P0 播放/八档 UI/六键回归通过，P1 跨源点击与文件核验通过；主观音画同步仍待人工 |
+
+合成与真实比赛 JSON + 同 stem 中文 MD 分别保存在 `.local/reports/p1-synthetic.*` 和 `p1-full-game.*`。Qt 窗口截图已检查侧栏、文字、列表高亮与控件布局；QVideoWidget 的 GPU 视频平面不能由 QWidget.grab 完整证明，画面解码与定位另由有效 QVideoFrame 验证，不把黑色截图区域判成播放成功证据。
+
+### Windows 构建
+
+`python tools/build.py`：独立版本目录构建成功，位置由 `dist/latest-build.txt` 记录。`python tools/check_windows_bundle.py` 检查包内 Qt 三个扩展、SQLite 原生库及系统 ICU。首次构建尝试复用旧目录时，正在运行的 P0 播放器持有 DLL 文件锁；清理未能完成。现已改成每次新目录构建，并补回旧目录缺失的 18 个同版本依赖文件；原 exe 哈希未改变，未终止用户运行的旧版进程。
+
+用户明确要求以后不再使用 computer-use 做测试，已停止相关操作并写入 README；后续不使用该工具。打包程序的人工操作验收仍留给用户，不能把 DLL 加载探测写成手工通过。
+
+## Book Gate 收尾
+
+| 审核 | Gate state | 实际结论 |
+|---|---|---|
+| DDD | passed | confirmed；Game 是数据库聚合记录，Source ID 与路径分离，Round 三字段，会话循环不落库；P2 不进入 |
+| DDIA | passed | confirmed；SQLite 事务、revision、防损坏覆盖、全身份核验、写失败保留草稿、备份恢复均有验证 |
+| Legacy | passed | characterized；长时间信号溢出、关联核验模式及构建目录文件锁均由失败证据锁定，并完成对应修复 |
+| Refactoring | passed | proceed；沿用引擎接口，分开 Loop / Store / Review / UI；未扩展下载工具或 P2 |
+| Release | blocked | Windows 代码及本机构建已交付；macOS、双平台人工音画同步和打包版手工操作尚待实机验收，不宣称完整双平台发布通过 |
+
+Release Readiness Review：`blocked`（双平台最终验收）。本机自动验证完成；无线上服务、队列、限流或部署迁移。单媒体与单库事务，背景散列可取消；身份失败禁止回放错误来源，数据失败保留输入，未知库版本不覆盖。回滚检出 P0 分支并重建，先备份用户数据库。运行中的旧构建用独立输出目录隔离，新构建不清理旧目录。
+
 ## 验证边界
 
 原生 Qt 桌面应用，无 Web、Mobile、跨服务 API；Playwright、Chrome DevTools、Maestro、SEO/GEO、Knowledge Ingest、API Contract 均 not-needed。BDD traceable：`features/games.feature` 对应 `tests/test_games.py` 与 `tests/test_library.py`。GitNexus 无 MCP/索引，skipped；Trellis 未配置；未启动 Channel 或子 Agent。
