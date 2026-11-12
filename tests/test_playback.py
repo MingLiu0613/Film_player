@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 os.environ['QT_MEDIA_BACKEND'] = 'ffmpeg'
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog
 from player.ui import Window
@@ -37,6 +37,8 @@ class PlaybackTests(unittest.TestCase):
 
     def tearDown(self):
         self.window.close()
+        self.window.deleteLater()
+        APP.sendPostedEvents(None, QEvent.DeferredDelete)
         APP.processEvents()
 
     def open(self, name='h264-aac.mkv'):

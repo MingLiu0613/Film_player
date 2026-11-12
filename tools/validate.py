@@ -24,8 +24,8 @@ def main():
     output = run.stdout + run.stderr
     for secret in (str(Path.cwd()), str(Path.home())):
         output = output.replace(secret, '<local>').replace(secret.replace('\\', '/'), '<local>')
-    target.with_suffix('.txt').write_text(output + f'\nexit code: {run.returncode}\n', encoding='utf-8')
-    target.with_suffix('.md').write_text(
+    target.with_name(target.name + '.txt').write_text(output + f'\nexit code: {run.returncode}\n', encoding='utf-8')
+    target.with_name(target.name + '.md').write_text(
         '# 本地验证汇总\n\n'
         f'- 范围：{args.suite}；用例及结果见同名 `.txt`。\n'
         f'- 分支：`{branch}`；本地开发工作树，Evidence Source: developer-local；Evidence Publication: local-only。\n'

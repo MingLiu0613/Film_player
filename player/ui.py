@@ -1,10 +1,12 @@
 from PySide6.QtCore import Qt, QEvent
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                                QHBoxLayout, QPushButton, QLabel, QSlider,
-                               QFileDialog, QLineEdit, QTextEdit, QAbstractSpinBox)
+                               QFileDialog, QLineEdit, QTextEdit, QAbstractSpinBox,
+                               QDialog, QFormLayout, QDialogButtonBox)
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from .engine import Engine
 from .actions import Actions, Action, key_action
+from .settings import Settings
 
 
 def clock(us):
@@ -12,13 +14,48 @@ def clock(us):
     return f'{seconds // 3600:02}:{seconds // 60 % 60:02}:{seconds % 60:02}'
 
 
+class JumpDialog(QDialog):
+    def __init__(self, settings, parent):
+        super().__init__(parent)
+        self.settings = settings
+        self.setWindowTitle('跳转设置')
+        self.setMinimumWidth(360)
+        layout = QFormLayout(self)
+        self.small = QLineEdit(str(settings.small_seconds))
+        self.large = QLineEdit(str(settings.large_seconds))
+        self.small.setAccessibleName('小跳秒数')
+        self.large.setAccessibleName('大跳秒数')
+        layout.addRow('小跳（秒）', self.small)
+        layout.addRow('大跳（秒）', self.large)
+        help_text = QLabel('← / → 小跳　Shift + ← / → 大跳')
+        layout.addRow(help_text)
+        self.feedback = QLabel(settings.warning)
+        self.feedback.setWordWrap(True)
+        layout.addRow(self.feedback)
+        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Save).setText('保存')
+        buttons.button(QDialogButtonBox.Cancel).setText('取消')
+        buttons.accepted.connect(self.save)
+        buttons.rejected.connect(self.reject)
+        layout.addRow(buttons)
+
+    def save(self):
+        errors = self.settings.update(self.small.text(), self.large.text())
+        self.small.setText(str(self.settings.small_seconds))
+        self.large.setText(str(self.settings.large_seconds))
+        self.feedback.setText('\n'.join(errors))
+        if not errors:
+            self.accept()
+
+
 class Window(QMainWindow):
-    def __init__(self):
+    def __init__(self, settings=None):
         super().__init__()
         self.setWindowTitle('篮球录像')
         self.resize(1100, 740)
         self.setMinimumSize(640, 420)
         self.composing = False
+        self.settings = settings or Settings()
         root = QWidget()
         self.setCentralWidget(root)
         layout = QVBoxLayout(root)
@@ -34,6 +71,9 @@ class Window(QMainWindow):
         self.open_button = QPushButton('打开录像')
         self.open_button.clicked.connect(self.choose_file)
         header.addWidget(self.open_button)
+        self.settings_button = QPushButton('跳转设置')
+        self.settings_button.clicked.connect(self.show_settings)
+        header.addWidget(self.settings_button)
         layout.addLayout(header)
         self.video = QVideoWidget()
         self.video.setFocusPolicy(Qt.StrongFocus)
@@ -59,7 +99,7 @@ class Window(QMainWindow):
         controls.addWidget(self.time)
         layout.addLayout(controls)
         self.engine = Engine(self.video.videoSink(), self)
-        self.actions = Actions(self.engine)
+        self.actions = Actions(self.engine, self.settings)
         self.engine.changed.connect(self.refresh)
         QApplication.instance().installEventFilter(self)
         self.setStyleSheet('''
@@ -86,6 +126,10 @@ class Window(QMainWindow):
         if path:
             self.engine.open(path)
             self.video.setFocus()
+
+    def show_settings(self):
+        JumpDialog(self.settings, self).exec()
+        self.video.setFocus()
 
     def refresh(self):
         engine = self.engine
@@ -123,7 +167,8 @@ class Window(QMainWindow):
                 return False
             action = key_action(event.key(), event.modifiers())
             if action is not None:
-                if not event.isAutoRepeat():
+                if not event.isAutoRepeat() or action in (Action.SMALL_BACK, Action.SMALL_FORWARD,
+                                                          Action.LARGE_BACK, Action.LARGE_FORWARD):
                     self.actions.dispatch(action)
                 event.accept()
                 return True
