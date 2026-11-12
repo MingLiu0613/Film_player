@@ -20,8 +20,12 @@ def main():
     target = Path('tests/unit/reports') / f'unit-report-{args.suite}-{slug}-{stamp}'
     target.parent.mkdir(parents=True, exist_ok=True)
     command = [sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-p', args.pattern, '-v']
-    run = subprocess.run(command, capture_output=True, encoding='utf-8', errors='replace')
-    output = run.stdout + run.stderr
+    raw_path = target.with_name(target.name + '.txt')
+    # Keep diagnostics observable even if a native desktop test is waiting.
+    # Direct file handles also avoid routing native FFmpeg logs through pipes.
+    with raw_path.open('wb') as raw_output:
+        run = subprocess.run(command, stdout=raw_output, stderr=subprocess.STDOUT)
+    output = raw_path.read_text(encoding='utf-8', errors='replace')
     for secret in (str(Path.cwd()), str(Path.home())):
         output = output.replace(secret, '<local>').replace(secret.replace('\\', '/'), '<local>')
     cases = re.findall(r'^test_\w+ \([^\n]+\)', output, re.MULTILINE)
@@ -32,6 +36,8 @@ def main():
                          if line.strip().startswith('Scenario:'))
     history = []
     for report in sorted(target.parent.glob('unit-report-*.txt')):
+        if report == raw_path:
+            continue
         content = report.read_text(encoding='utf-8', errors='replace')
         codes = re.findall(r'exit code: (-?\d+)', content)
         failed = re.findall(r'^(?:FAIL|ERROR): (.+)$', content, re.MULTILINE)

@@ -1,4 +1,4 @@
-from PySide6.QtCore import Qt, QEvent
+from PySide6.QtCore import Qt, QEvent, QMetaObject, Q_ARG
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                                QHBoxLayout, QPushButton, QLabel, QSlider,
                                QFileDialog, QLineEdit, QTextEdit, QAbstractSpinBox,
@@ -148,7 +148,7 @@ class Window(ReviewMixin, QMainWindow):
         for rate in RATES:
             self.speed.addItem(f'{rate:g}×', rate)
         self.speed.setCurrentIndex(3)
-        self.speed.currentIndexChanged.connect(
+        self.speed.activated.connect(
             lambda _: self.actions.dispatch(Action.SET_RATE, self.speed.currentData()))
         controls.addWidget(self.speed)
         layout.addLayout(controls)
@@ -284,9 +284,11 @@ class Window(ReviewMixin, QMainWindow):
         self.play_button.setEnabled(engine.ready)
         self.timeline.setEnabled(engine.ready)
         self.speed.setEnabled(engine.ready)
-        self.speed.blockSignals(True)
-        self.speed.setCurrentIndex(RATES.index(engine.rate))
-        self.speed.blockSignals(False)
+        rate_index = RATES.index(engine.rate)
+        if self.speed.currentIndex() != rate_index:
+            # Native queued slots deliver accessibility value notifications
+            # outside this Python callback instead of blocking it in setValue.
+            QMetaObject.invokeMethod(self.speed, 'setCurrentIndex', Qt.QueuedConnection, Q_ARG(int, rate_index))
         self.play_button.setText('暂停' if engine.playing else '播放')
         name = engine.source.name if engine.source else '篮球录像'
         self.title.setText(self.fontMetrics().elidedText(name, Qt.ElideMiddle, self.title.width()))
@@ -300,7 +302,8 @@ class Window(ReviewMixin, QMainWindow):
         self.message.setVisible(bool(message))
         if not self.timeline.isSliderDown():
             value = round(engine.position_us / engine.duration_us * 1000000) if engine.duration_us else 0
-            self.timeline.setValue(value)
+            if self.timeline.value() != value:
+                QMetaObject.invokeMethod(self.timeline, 'setValue', Qt.QueuedConnection, Q_ARG(int, value))
             self.time.setText(f'{clock(engine.position_us)} / {clock(engine.duration_us)}')
 
     def preview(self, value):

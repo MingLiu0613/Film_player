@@ -2,7 +2,7 @@
 import unittest
 import uuid
 from pathlib import Path
-from PySide6.QtCore import Qt, QEvent
+from PySide6.QtCore import Qt, QEvent, QMetaObject, Q_ARG
 from PySide6.QtGui import QInputMethodEvent, QKeyEvent
 from PySide6.QtTest import QTest
 from player.ui import Window, JumpDialog
@@ -40,6 +40,17 @@ class SpeedTests(unittest.TestCase):
         wait(lambda: not self.engine.seeking)
         self.assertAlmostEqual(self.engine.position_us / 1000000, seconds, delta=.05)
 
+    def choose_rate(self, index):
+        # The public activation signal represents a user choice. Programmatic
+        # state synchronization must not dispatch another playback action.
+        before = self.engine.rate
+        QMetaObject.invokeMethod(self.window.speed, 'setCurrentIndex', Qt.QueuedConnection, Q_ARG(int, index))
+        wait(lambda: self.window.speed.currentIndex() == index)
+        self.assertEqual(self.engine.rate, before)
+        self.window.speed.activated.emit(index)
+        wait(lambda: self.engine.rate == RATES[index])
+        self.window.video.setFocus()
+
     def test_literal_six_chord_combination_in_all_four_samples(self):
         for name in ('h264-aac.mkv', 'h264-silent.mkv', 'h264-aac.mp4', 'h264-silent.mp4'):
             with self.subTest(sample=name):
@@ -63,7 +74,7 @@ class SpeedTests(unittest.TestCase):
         self.open()
         self.at(60)
         for i, rate in enumerate(RATES):
-            self.window.speed.setCurrentIndex(i)
+            self.choose_rate(i)
             self.assertEqual(self.engine.rate, rate)
             self.assertEqual(self.engine.position_us, 60000000)
             self.assertFalse(self.engine.playing)
@@ -73,6 +84,7 @@ class SpeedTests(unittest.TestCase):
         for rate in RATES[1:]:
             QTest.keyClick(self.window.video, Qt.Key_BracketRight)
             self.assertEqual(self.engine.rate, rate)
+            wait(lambda: self.window.speed.currentData() == rate)
             self.assertEqual(self.window.speed.currentData(), rate)
         QTest.keyClick(self.window.video, Qt.Key_BracketRight)
         self.assertEqual(self.engine.rate, 3)
@@ -83,7 +95,7 @@ class SpeedTests(unittest.TestCase):
     def test_two_x_source_jump_and_scrub_preserve_playing_and_rate(self):
         self.open()
         self.at(60)
-        self.window.speed.setCurrentIndex(6)
+        self.choose_rate(6)
         self.engine.set_playing(True)
         before = self.engine.position_us
         QTest.keyClick(self.window.video, Qt.Key_Right)
@@ -91,7 +103,8 @@ class SpeedTests(unittest.TestCase):
         wait(lambda: self.engine.presented_position_us >= 63000000)
         self.assertTrue(self.engine.playing)
         self.assertEqual(self.engine.rate, 2)
-        self.window.timeline.setValue(500000)
+        QMetaObject.invokeMethod(self.window.timeline, 'setValue', Qt.QueuedConnection, Q_ARG(int, 500000))
+        wait(lambda: self.window.timeline.value() == 500000)
         self.window.scrub()
         wait(lambda: 64000000 <= self.engine.presented_position_us <= 67000000)
         self.assertTrue(self.engine.playing)

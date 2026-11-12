@@ -1,5 +1,17 @@
 # 开发验证经验
 
+## LESSON-20261112-native-value-sync：原生控件值同步与用户动作分开
+
+- Date: 2026-11-12
+- Tags: qt, windows, accessibility, validation
+- Applicable scenarios: 进度条与速度框高频程序性刷新。
+- Severity: medium
+- Source: QTest 桌面验证的 Python 线程栈停在 QSlider.setValue / QComboBox.setCurrentIndex；无障碍处于激活状态。
+- Problem: 部分原生值同步在 Python 回调中等待，累计测试无法结束；不是保存失败，具体系统组件未确认。
+- Root cause: 已定位等待边界为原生控件值更新；更底层的阻塞来源不作无证据归因。
+- Fix: 以 Qt queued native slot 传递值，速度只由 activated 派发命令；保留无障碍。定点与 34 项全量通过。
+- Prevention: 先抓线程栈再定位，区分程序性同步与用户命令；原始日志运行中落盘，不让报告管道隐藏等待位置。
+
 ## LESSON-20261112-sqlite-context：连接上下文只管理事务
 
 - Date: 2026-11-12

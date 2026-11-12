@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 os.environ['QT_MEDIA_BACKEND'] = 'ffmpeg'
 os.environ['BASKETBALLFILM_LIBRARY'] = str(Path('.local/test-default-library.sqlite3').resolve())
-from PySide6.QtCore import Qt, QEvent
+from PySide6.QtCore import Qt, QEvent, QMetaObject, Q_ARG
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog
 from player.ui import Window
@@ -69,7 +69,8 @@ class PlaybackTests(unittest.TestCase):
         self.window.video.setFocus()
         QTest.keyClick(self.window.video, Qt.Key_Space)
         self.assertFalse(self.engine.playing)
-        self.window.timeline.setValue(750000)
+        QMetaObject.invokeMethod(self.window.timeline, 'setValue', Qt.QueuedConnection, Q_ARG(int, 750000))
+        wait(lambda: self.window.timeline.value() == 750000)
         self.window.scrub()
         target = self.engine.duration_us * 3 // 4
         wait(lambda: abs(self.engine.presented_position_us - target) < 100000)

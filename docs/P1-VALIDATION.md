@@ -47,6 +47,8 @@ DDIA confirmed；Refactoring proceed；P0 安全网覆盖当前修改，未更�
 
 收尾检查发现备份目标和部分测试辅助连接的 ResourceWarning，已用显式 closing 保留事务并关闭连接。相关备份用例与串行全量 34 项通过，覆盖边循环边输入和关闭前保存。并行构建期间一次累计验证等待被中断，未定位到确定原因，不作为通过证据；此后串行全量重新完成。后续正式验证与构建串行执行，避免同时控制桌面验证环境。
 
+进一步线程栈定位：原生桌面等待发生在 QSlider.setValue / QComboBox.setCurrentIndex 的值刷新；记录到无障碍接口激活，未发现后台线程直接更新 UI。具体系统组件未确认；将这两类控件的程序性同步交给 Qt 原生 queued slot，在 Python 回调之外执行，并将速度命令绑定到用户 activated 信号，保留无障碍能力。测试验证程序性同步不派发播放动作，键盘与用户选择仍正确。修改后定点 4 项、正式全量 34 项通过且无 ResourceWarning；中间失败及中断记录保留，不算最终通过。报告执行器直接写入 raw 文件，等待时也能读取诊断日志。
+
 | 审核 | Gate state | 实际结论 |
 |---|---|---|
 | DDD | passed | confirmed；Game 是数据库聚合记录，Source ID 与路径分离，Round 三字段，会话循环不落库；P2 不进入 |
