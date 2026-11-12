@@ -1,0 +1,107 @@
+"""Real Qt/FFmpeg integration tests, traceable to features/playback.feature."""
+import os
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+os.environ['QT_MEDIA_BACKEND'] = 'ffmpeg'
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QFileDialog
+from player.ui import Window
+from player.actions import Action
+
+APP = QApplication.instance() or QApplication([])
+SAMPLES = Path('.local/samples')
+
+
+def wait(predicate, seconds=10):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        APP.processEvents()
+        if predicate():
+            return
+        QTest.qWait(10)
+    raise AssertionError('media condition timed out')
+
+
+class PlaybackTests(unittest.TestCase):
+    def setUp(self):
+        self.window = Window()
+        self.window.show()
+        self.window.activateWindow()
+        self.window.video.setFocus()
+        QTest.qWait(100)
+        self.engine = self.window.engine
+
+    def tearDown(self):
+        self.window.close()
+        APP.processEvents()
+
+    def open(self, name='h264-aac.mkv'):
+        path = SAMPLES / name
+        if not path.exists():
+            self.skipTest('Generate fixtures with tools/make_samples.py')
+        self.engine.open(path)
+        wait(lambda: self.engine.ready or bool(self.engine.error))
+        self.assertFalse(self.engine.error)
+
+    def test_four_baseline_container_codec_combinations(self):
+        for name in ('h264-aac.mp4', 'h264-silent.mp4', 'h264-aac.mkv', 'h264-silent.mkv'):
+            with self.subTest(sample=name):
+                self.open(name)
+                self.assertFalse(self.engine.playing)
+                self.assertGreater(self.engine.duration_us, 129000000)
+                self.window.actions.dispatch(Action.TOGGLE)
+                wait(lambda: self.engine.presented_position_us > 300000)
+                self.assertTrue(self.engine.playing)
+                self.window.actions.dispatch(Action.TOGGLE)
+                self.assertFalse(self.engine.playing)
+
+    def test_button_space_and_scrub_preserve_state(self):
+        self.open()
+        QTest.mouseClick(self.window.play_button, Qt.LeftButton)
+        wait(lambda: self.engine.playing)
+        self.window.video.setFocus()
+        QTest.keyClick(self.window.video, Qt.Key_Space)
+        self.assertFalse(self.engine.playing)
+        self.window.timeline.setValue(750000)
+        self.window.scrub()
+        target = self.engine.duration_us * 3 // 4
+        wait(lambda: abs(self.engine.presented_position_us - target) < 100000)
+        self.assertFalse(self.engine.playing)
+        self.assertIn('00:02:10', self.window.time.text())
+        self.window.actions.dispatch(Action.TOGGLE)
+        self.window.actions.dispatch(Action.SEEK, 10000000)
+        wait(lambda: 9900000 <= self.engine.presented_position_us < 11500000)
+        self.assertTrue(self.engine.playing)
+
+    def test_bad_files_then_recover_and_cancel_dialog(self):
+        folder = Path('.local/test-files')
+        folder.mkdir(parents=True, exist_ok=True)
+        for name, content in (('empty.mkv', b''), ('broken.mkv', b'not a video')):
+            file = folder / name
+            file.write_bytes(content)
+            self.engine.open(file)
+            wait(lambda: bool(self.engine.error))
+            self.assertFalse(self.engine.ready)
+            self.assertTrue(self.window.open_button.isEnabled())
+        self.engine.open(folder / 'missing.mkv')
+        self.assertIn('无法读取', self.engine.error)
+        self.open()
+        source = self.engine.source
+        # Native dialog is a system boundary; only cancellation is substituted.
+        with patch.object(QFileDialog, 'getOpenFileName', return_value=('', '')):
+            self.window.choose_file()
+        self.assertEqual(source, self.engine.source)
+
+    def test_modified_space_is_not_playback(self):
+        self.open()
+        for modifier in (Qt.ShiftModifier, Qt.ControlModifier, Qt.AltModifier, Qt.MetaModifier):
+            QTest.keyClick(self.window.video, Qt.Key_Space, modifier)
+            self.assertFalse(self.engine.playing)
+
+
+if __name__ == '__main__':
+    unittest.main()

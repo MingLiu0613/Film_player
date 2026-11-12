@@ -1,0 +1,12 @@
+__pycache__/
+**/*.mkv
+**/*.mp4
+**/*.torrent
+**/download.log
+**/download-errors.log
+**/status.json
+**/task.json
+**/libtorrent.fastresume
+**/libtorrent.fastresume.tmp
+**/.download.lock
+**/.stop.request
