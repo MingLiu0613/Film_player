@@ -2,10 +2,10 @@ from PySide6.QtCore import Qt, QEvent
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                                QHBoxLayout, QPushButton, QLabel, QSlider,
                                QFileDialog, QLineEdit, QTextEdit, QAbstractSpinBox,
-                               QDialog, QFormLayout, QDialogButtonBox)
+                               QDialog, QFormLayout, QDialogButtonBox, QComboBox)
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from .engine import Engine
-from .actions import Actions, Action, key_action
+from .actions import Actions, Action, key_action, RATES
 from .settings import Settings
 
 
@@ -97,6 +97,15 @@ class Window(QMainWindow):
         self.time = QLabel('00:00:00 / 00:00:00')
         self.time.setAccessibleName('当前时间和总时长')
         controls.addWidget(self.time)
+        self.speed = QComboBox()
+        self.speed.setAccessibleName('播放速度')
+        self.speed.setToolTip('[ 降一档　] 升一档')
+        for rate in RATES:
+            self.speed.addItem(f'{rate:g}×', rate)
+        self.speed.setCurrentIndex(3)
+        self.speed.currentIndexChanged.connect(
+            lambda _: self.actions.dispatch(Action.SET_RATE, self.speed.currentData()))
+        controls.addWidget(self.speed)
         layout.addLayout(controls)
         self.engine = Engine(self.video.videoSink(), self)
         self.actions = Actions(self.engine, self.settings)
@@ -135,6 +144,10 @@ class Window(QMainWindow):
         engine = self.engine
         self.play_button.setEnabled(engine.ready)
         self.timeline.setEnabled(engine.ready)
+        self.speed.setEnabled(engine.ready)
+        self.speed.blockSignals(True)
+        self.speed.setCurrentIndex(RATES.index(engine.rate))
+        self.speed.blockSignals(False)
         self.play_button.setText('暂停' if engine.playing else '播放')
         name = engine.source.name if engine.source else '篮球录像'
         self.title.setText(self.fontMetrics().elidedText(name, Qt.ElideMiddle, self.title.width()))
@@ -161,7 +174,7 @@ class Window(QMainWindow):
         if event.type() == QEvent.KeyPress:
             app = QApplication.instance()
             focus = app.focusWidget()
-            if not self.isActiveWindow() or app.activeModalWidget() or self.composing:
+            if not self.isActiveWindow() or app.activeModalWidget() or app.activePopupWidget() or self.composing:
                 return False
             if isinstance(focus, (QLineEdit, QTextEdit, QAbstractSpinBox)):
                 return False

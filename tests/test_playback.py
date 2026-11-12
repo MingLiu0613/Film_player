@@ -104,6 +104,18 @@ class PlaybackTests(unittest.TestCase):
             QTest.keyClick(self.window.video, Qt.Key_Space, modifier)
             self.assertFalse(self.engine.playing)
 
+    def test_nonzero_video_start_uses_first_frame_as_origin(self):
+        for name in ('offset.mkv', 'offset.mp4'):
+            with self.subTest(sample=name):
+                self.open(name)
+                self.assertEqual(self.engine.presented_position_us, 0)
+                self.assertEqual(self.engine.position_us, 0)
+                self.assertEqual(self.engine.duration_us, 6000000)
+                self.engine.seek_absolute(2000000)
+                wait(lambda: not self.engine.seeking)
+                self.assertAlmostEqual(self.engine.presented_position_us, 2000000, delta=40000)
+                self.assertFalse(self.engine.playing)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -18,6 +18,11 @@ def main():
             command += ['-c:a', 'aac', '-b:a', '96k'] if audio else ['-an']
             subprocess.run(command + [str(target)], check=True)
             print(target.name, flush=True)
+    for container in ('mkv', 'mp4'):
+        subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y',
+                        '-itsoffset', '2', '-i', str(folder / 'h264-silent.mp4'),
+                        '-i', str(folder / 'h264-aac.mp4'), '-map', '0:v', '-map', '1:a',
+                        '-c', 'copy', '-t', '8', str(folder / f'offset.{container}')], check=True)
 
 
 if __name__ == '__main__':

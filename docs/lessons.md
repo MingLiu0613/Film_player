@@ -23,3 +23,27 @@
 - Root cause: 测试窗口未显式销毁，Qt 对象留到 Python 退出；多点文件名不能用替换扩展名拼接新扩展名。
 - Fix: teardown 显式 deleteLater 并派发 DeferredDelete；报告用完整文件名追加扩展名。
 - Prevention: 同时检查断言与子进程退出码；每次报告检查带阶段、分支、时间戳的 raw / MD 成对存在。
+
+## LESSON-20261112-video-endpoint：视频终点不等于容器终点
+
+- Date: 2026-11-12
+- Tags: qt, media, source-time, dependencies
+- Applicable scenarios: 有音轨录像的尾部定位、跨平台依赖锁定。
+- Severity: medium
+- Source: P0.3 尾部真实帧回归及依赖干净安装检查。
+- Problem: 音轨延续到视频之后，容器终点没有视频帧，等待目标帧会一直处于 seeking。精简绑定元包后又使 DLL 初始化失败。
+- Root cause: 采用容器总时长而未区分主视频轨；未根据实际 wheel 内容确认初始化依赖。
+- Fix: 主视频轨时长作为源视频范围，尾部物理定位到最后 1 毫秒的帧；恢复并固定官方元包全部依赖。
+- Prevention: 使用真实视频帧验证尾部定位，不能只断言 positionChanged；锁定依赖后验证新环境和目标平台 wheel，不能从旧版拆包经验推断新版。
+
+## LESSON-20261112-bundle-path：打包隔离工具宿主的 DLL 搜索路径
+
+- Date: 2026-11-12
+- Tags: windows, pyinstaller, qt, dll
+- Applicable scenarios: 在集成工具宿主或配置了额外原生工具 PATH 的环境中打包。
+- Severity: high
+- Source: 用户看到 Windows 可执行文件的 QtWidgets 导入失败。
+- Problem: 构建成功且源码测试通过，但原生包导入失败。
+- Root cause: PyInstaller 从宿主 PATH 收集了 Poppler 的 ICU，Qt 实际依赖 Windows 系统 ICU，同名库的导出符号不兼容。
+- Fix: 构建子进程使用 Python 和 Windows 系统目录的 PATH，重新 clean build；包内 QtWidgets、QtMultimedia、QtMultimediaWidgets 的原生加载与 ICU 来源验证通过。
+- Prevention: 不将构建成功当运行成功；新进程检查包内动态库，保留本机构建环境边界，不改系统 PATH。

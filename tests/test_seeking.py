@@ -124,6 +124,17 @@ class SeekingTests(unittest.TestCase):
         self.assertEqual(self.engine.position_us, 60000000)
         APP.sendEvent(self.window.video, QInputMethodEvent('', []))
 
+    def test_tail_and_same_position_seek_settle(self):
+        self.at(60)
+        self.engine.seek_absolute(60000000)
+        wait(lambda: not self.engine.seeking, seconds=3)
+        self.engine.seek_absolute(self.engine.duration_us)
+        wait(lambda: not self.engine.seeking, seconds=3)
+        self.assertFalse(self.engine.playing)
+        self.engine.set_playing(True)
+        wait(lambda: 0 < self.engine.presented_position_us < 1000000)
+        self.assertTrue(self.engine.playing)
+
 
 if __name__ == '__main__':
     unittest.main()

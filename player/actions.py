@@ -2,6 +2,8 @@
 from enum import Enum, auto
 from PySide6.QtCore import Qt
 
+RATES = (.25, .5, .75, 1.0, 1.25, 1.5, 2.0, 3.0)
+
 
 class Action(Enum):
     TOGGLE = auto()
@@ -10,13 +12,17 @@ class Action(Enum):
     SMALL_FORWARD = auto()
     LARGE_BACK = auto()
     LARGE_FORWARD = auto()
+    RATE_DOWN = auto()
+    RATE_UP = auto()
+    SET_RATE = auto()
 
 
 def key_action(key, modifiers):
     if modifiers == Qt.NoModifier and key == Qt.Key_Space:
         return Action.TOGGLE
     if modifiers == Qt.NoModifier:
-        return {Qt.Key_Left: Action.SMALL_BACK, Qt.Key_Right: Action.SMALL_FORWARD}.get(key)
+        return {Qt.Key_Left: Action.SMALL_BACK, Qt.Key_Right: Action.SMALL_FORWARD,
+                Qt.Key_BracketLeft: Action.RATE_DOWN, Qt.Key_BracketRight: Action.RATE_UP}.get(key)
     if modifiers == Qt.ShiftModifier:
         return {Qt.Key_Left: Action.LARGE_BACK, Qt.Key_Right: Action.LARGE_FORWARD}.get(key)
     return None
@@ -39,3 +45,9 @@ class Actions:
             step = self.settings.large_seconds if large else self.settings.small_seconds
             direction = -1 if action in (Action.SMALL_BACK, Action.LARGE_BACK) else 1
             self.engine.seek_absolute(self.engine.position_us + direction * step * 1000000)
+        elif action in (Action.RATE_DOWN, Action.RATE_UP):
+            current = RATES.index(self.engine.rate)
+            delta = -1 if action == Action.RATE_DOWN else 1
+            self.engine.set_rate(RATES[max(0, min(len(RATES) - 1, current + delta))])
+        elif action == Action.SET_RATE and value in RATES:
+            self.engine.set_rate(value)

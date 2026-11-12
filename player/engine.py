@@ -9,7 +9,7 @@ from pathlib import Path
 
 os.environ['QT_MEDIA_BACKEND'] = 'ffmpeg'
 from PySide6.QtCore import QObject, Signal, QTimer, QUrl
-from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QMediaMetaData
 
 
 @dataclass(frozen=True)
@@ -34,6 +34,9 @@ class Engine(QObject):
         self.error = ''
         self.loading = False
         self.ready = False
+        self._video_duration_us = 0
+        self._origin_us = None
+        self._matroska = False
         self.presented_position_us = 0
         self._target = None
         self._seek_timer = QTimer(self)
@@ -47,13 +50,18 @@ class Engine(QObject):
 
     @property
     def duration_us(self):
-        return max(0, self.media.duration() * 1000) if self.media else 0
+        if self._video_duration_us:
+            # Qt/FFmpeg reads Matroska's DURATION tag as an absolute end
+            # timestamp; MP4 stream duration is already a duration span.
+            offset = (self._origin_us or 0) if self._matroska else 0
+            return max(0, self._video_duration_us - offset)
+        return max(0, self.media.duration() * 1000 - (self._origin_us or 0)) if self.media else 0
 
     @property
     def position_us(self):
         if self._target is not None:
             return self._target
-        return max(0, self.media.position() * 1000) if self.media else 0
+        return max(0, self.media.position() * 1000 - (self._origin_us or 0)) if self.media else 0
 
     @property
     def playing(self):
@@ -84,14 +92,18 @@ class Engine(QObject):
         self.source, self.error = None, ''
         self.ready, self.loading = False, True
         self.presented_position_us = 0
+        self._video_duration_us = 0
+        self._origin_us = None
         self.changed.emit()
         path = Path(path).expanduser().absolute()
         try:
             if not path.is_file():
                 raise OSError()
             with path.open('rb') as stream:
-                if not stream.read(1):
+                header = stream.read(16)
+                if not header:
                     raise ValueError()
+                self._matroska = header.startswith(b'\x1aE\xdf\xa3')
         except OSError:
             self._fail('文件不存在或无法读取。请检查文件权限，或重新选择本地文件。')
             return
@@ -122,12 +134,23 @@ class Engine(QObject):
             if not self.media.isSeekable():
                 self._fail('此文件无法定位进度。请使用完整下载的本地录像。')
                 return
+            tracks = self.media.videoTracks()
+            if tracks:
+                duration = tracks[0].value(QMediaMetaData.Duration)
+                if isinstance(duration, int) and duration > 0:
+                    self._video_duration_us = duration * 1000
         self.changed.emit()
 
     def _frame(self, frame):
         if not self.media or self.error or not frame.isValid():
             return
-        self.presented_position_us = max(0, frame.startTime())
+        if self._origin_us is None:
+            self._origin_us = max(0, frame.startTime())
+            # Qt normalizes to the container start, which can precede video.
+            # Skip audio-only preroll so source zero is the first video frame.
+            if self._origin_us:
+                self.media.setPosition(self._origin_us // 1000)
+        self.presented_position_us = max(0, frame.startTime() - self._origin_us)
         if self.loading and self.duration_us > 0:
             self.ready, self.loading = True, False
             self._load_timer.stop()
@@ -161,7 +184,7 @@ class Engine(QObject):
     def set_playing(self, playing):
         if self.ready:
             if playing:
-                if self.position_us >= self.duration_us:
+                if self.position_us >= max(0, self.duration_us - 1000):
                     self.seek_absolute(0)
                     self._flush_seek()
                 self.media.play()
@@ -177,7 +200,11 @@ class Engine(QObject):
     def _flush_seek(self):
         self._seek_timer.stop()
         if self.media and self._target is not None:
-            self.media.setPosition(self._target // 1000)
+            # [0, duration) contains video frames; duration itself does not.
+            # Audio may extend past the video. Seek the last video millisecond
+            # at the endpoint so Qt actually presents a frame and acknowledges.
+            position = min(self._target, max(0, self.duration_us - 1000))
+            self.media.setPosition((position + (self._origin_us or 0)) // 1000)
 
     def set_rate(self, rate):
         if self.ready:
