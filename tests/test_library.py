@@ -1,0 +1,45 @@
+import json
+import sqlite3
+import unittest
+import uuid
+from pathlib import Path
+from player.library import Store, Round, LibraryError
+from player.identity import identify
+
+
+class LibraryTests(unittest.TestCase):
+    def setUp(self):
+        self.path = Path('.local/library-tests') / f'{uuid.uuid4().hex}.sqlite3'
+        self.store = Store(self.path)
+
+    def test_create_metadata_and_two_source_groups_one_game_row(self):
+        with self.assertRaises(LibraryError):
+            self.store.create(name=' ')
+        gid = self.store.create(name='比赛', date='2026-11-12', home='主队')
+        one = identify('.local/samples/h264-aac.mkv')
+        two = identify('.local/samples/h264-silent.mkv')
+        sid = self.store.link(gid, one, 130000000)
+        self.assertEqual(sid, self.store.link(gid, one, 130000000))
+        self.assertNotEqual(sid, self.store.link(gid, two, 130000000))
+        record = self.store.load(gid)
+        self.store.edit_metadata(gid, record.revision, name='更名', date='2026-11-13')
+        restarted = Store(self.path).load(gid)
+        self.assertEqual(restarted.data['name'], '更名')
+        self.assertEqual(len(restarted.data['sources']), 2)
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM games').fetchone()[0], 1)
+
+    def test_corrupt_and_unknown_version_are_not_overwritten(self):
+        self.path.write_bytes(b'not a database')
+        with self.assertRaises(LibraryError):
+            Store(self.path)
+        self.assertEqual(self.path.read_bytes(), b'not a database')
+        other = self.path.with_name(uuid.uuid4().hex + '.sqlite3')
+        with sqlite3.connect(other) as db:
+            db.execute('PRAGMA user_version=99')
+        with self.assertRaises(LibraryError):
+            Store(other)
+
+
+if __name__ == '__main__':
+    unittest.main()

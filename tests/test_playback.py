@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 os.environ['QT_MEDIA_BACKEND'] = 'ffmpeg'
+os.environ['BASKETBALLFILM_LIBRARY'] = str(Path('.local/test-default-library.sqlite3').resolve())
 from PySide6.QtCore import Qt, QEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog

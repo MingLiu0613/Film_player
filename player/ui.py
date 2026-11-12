@@ -7,6 +7,9 @@ from PySide6.QtMultimediaWidgets import QVideoWidget
 from .engine import Engine
 from .actions import Actions, Action, key_action, RATES
 from .settings import Settings
+from .library import Store, LibraryError
+from .identity import Scanner
+from .game_dialog import GameDialog
 
 
 def clock(us):
@@ -49,13 +52,23 @@ class JumpDialog(QDialog):
 
 
 class Window(QMainWindow):
-    def __init__(self, settings=None):
+    def __init__(self, settings=None, store=None):
         super().__init__()
         self.setWindowTitle('篮球录像')
         self.resize(1100, 740)
         self.setMinimumSize(640, 420)
         self.composing = False
         self.settings = settings or Settings()
+        self.notice = ''
+        self.game_id = self.source_id = self.record = None
+        self._link_requested = self._hashing = False
+        try:
+            self.store = store or Store()
+        except LibraryError as error:
+            self.store = None
+            self.notice = str(error)
+        self.scanner = Scanner(self)
+        self.scanner.finished.connect(self._identity_ready)
         root = QWidget()
         self.setCentralWidget(root)
         layout = QVBoxLayout(root)
@@ -71,6 +84,10 @@ class Window(QMainWindow):
         self.open_button = QPushButton('打开录像')
         self.open_button.clicked.connect(self.choose_file)
         header.addWidget(self.open_button)
+        self.game_button = QPushButton('关联比赛')
+        self.game_button.clicked.connect(self.associate_game)
+        self.game_button.setEnabled(self.store is not None)
+        header.addWidget(self.game_button)
         self.settings_button = QPushButton('跳转设置')
         self.settings_button.clicked.connect(self.show_settings)
         header.addWidget(self.settings_button)
@@ -133,8 +150,59 @@ class Window(QMainWindow):
         path, _ = QFileDialog.getOpenFileName(
             self, '打开本地录像', '', '录像 (*.mp4 *.mkv);;所有文件 (*)')
         if path:
-            self.engine.open(path)
-            self.video.setFocus()
+            gid = None
+            if self.store:
+                try:
+                    dialog = GameDialog(self.store, self.game_id, self)
+                    if dialog.exec() != QDialog.Accepted:
+                        return
+                    gid = dialog.game_id
+                except LibraryError as error:
+                    self.notice = str(error)
+            self.open_video(path, gid)
+
+    def open_video(self, path, game_id=None):
+        self.scanner.cancel()
+        self.game_id, self.source_id = game_id, None
+        self.record = self.store.load(game_id) if game_id and self.store else None
+        self._link_requested = bool(game_id)
+        self._hashing = False
+        self.notice = ''
+        self.engine.open(path)
+        self.video.setFocus()
+
+    def associate_game(self, required=False):
+        if not self.store:
+            return False
+        try:
+            dialog = GameDialog(self.store, self.game_id, self, required)
+            if dialog.exec() != QDialog.Accepted:
+                return False
+            self.scanner.cancel()
+            self.game_id, self.source_id = dialog.game_id, None
+            self.record = self.store.load(self.game_id) if self.game_id else None
+            self._link_requested, self._hashing = bool(self.game_id), False
+            self.notice = ''
+            self.refresh()
+            return bool(self.game_id)
+        except LibraryError as error:
+            self.notice = str(error)
+            self.refresh()
+            return False
+
+    def _identity_ready(self, identity, error):
+        self._hashing = False
+        self._link_requested = False
+        if error:
+            self.notice = error
+        elif identity and self.game_id and self.engine.source:
+            try:
+                self.source_id = self.store.link(self.game_id, identity, self.engine.duration_us)
+                self.record = self.store.load(self.game_id)
+                self.notice = ''
+            except LibraryError as problem:
+                self.notice = str(problem)
+        self.refresh()
 
     def show_settings(self):
         JumpDialog(self.settings, self).exec()
@@ -142,6 +210,10 @@ class Window(QMainWindow):
 
     def refresh(self):
         engine = self.engine
+        if self._link_requested and not self._hashing and engine.ready:
+            self._hashing = True
+            self.scanner.start(engine.source.path)
+        self.game_button.setText(self.record.data['name'][:18] if self.record else '关联比赛')
         self.play_button.setEnabled(engine.ready)
         self.timeline.setEnabled(engine.ready)
         self.speed.setEnabled(engine.ready)
@@ -152,7 +224,9 @@ class Window(QMainWindow):
         name = engine.source.name if engine.source else '篮球录像'
         self.title.setText(self.fontMetrics().elidedText(name, Qt.ElideMiddle, self.title.width()))
         self.title.setToolTip(name)
-        message = engine.error or ('正在打开本地录像…' if engine.loading else '')
+        message = engine.error or self.notice or ('正在打开本地录像…' if engine.loading else '')
+        if not message and self._hashing:
+            message = '正在核验录像身份，可继续播放…'
         if not engine.source and not message:
             message = '选择本地 MP4 或 MKV，开始看球。'
         self.message.setText(message)
@@ -188,6 +262,7 @@ class Window(QMainWindow):
         return super().eventFilter(watched, event)
 
     def closeEvent(self, event):
+        self.scanner.cancel()
         QApplication.instance().removeEventFilter(self)
         self.engine.close()
         event.accept()
