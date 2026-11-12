@@ -10,6 +10,7 @@ from .settings import Settings
 from .library import Store, LibraryError
 from .identity import Scanner
 from .game_dialog import GameDialog
+from .loop import Loop
 
 
 def clock(us):
@@ -100,6 +101,18 @@ class Window(QMainWindow):
         self.message.setWordWrap(True)
         self.message.setAccessibleName('播放状态')
         layout.addWidget(self.message)
+        self.loop_bar = QWidget()
+        loop_row = QHBoxLayout(self.loop_bar)
+        loop_row.setContentsMargins(0, 0, 0, 0)
+        self.loop_status = QLabel()
+        loop_row.addWidget(self.loop_status, 1)
+        self.cancel_mark = QPushButton('取消起点')
+        self.cancel_mark.clicked.connect(lambda: self.actions.dispatch(Action.CANCEL_START))
+        self.exit_loop = QPushButton('关闭循环')
+        self.exit_loop.clicked.connect(lambda: self.actions.dispatch(Action.EXIT_LOOP))
+        loop_row.addWidget(self.cancel_mark)
+        loop_row.addWidget(self.exit_loop)
+        layout.addWidget(self.loop_bar)
         controls = QHBoxLayout()
         self.play_button = QPushButton('播放')
         self.play_button.setToolTip('空格：播放 / 暂停')
@@ -125,7 +138,9 @@ class Window(QMainWindow):
         controls.addWidget(self.speed)
         layout.addLayout(controls)
         self.engine = Engine(self.video.videoSink(), self)
-        self.actions = Actions(self.engine, self.settings)
+        self.loop = Loop(self.engine, self)
+        self.loop.changed.connect(self.refresh)
+        self.actions = Actions(self.engine, self.settings, self.loop)
         self.engine.changed.connect(self.refresh)
         QApplication.instance().installEventFilter(self)
         self.setStyleSheet('''
@@ -165,10 +180,12 @@ class Window(QMainWindow):
         self.scanner.cancel()
         self.game_id, self.source_id = game_id, None
         self.record = self.store.load(game_id) if game_id and self.store else None
-        self._link_requested = bool(game_id)
+        self._link_requested = False
         self._hashing = False
         self.notice = ''
         self.engine.open(path)
+        self._link_requested = bool(game_id)
+        self.refresh()
         self.video.setFocus()
 
     def associate_game(self, required=False):
@@ -210,6 +227,10 @@ class Window(QMainWindow):
 
     def refresh(self):
         engine = self.engine
+        self.loop_bar.setVisible(bool(self.loop.message or self.loop.interval or self.loop.start is not None))
+        self.loop_status.setText(self.loop.message)
+        self.cancel_mark.setVisible(self.loop.start is not None)
+        self.exit_loop.setVisible(self.loop.interval is not None)
         if self._link_requested and not self._hashing and engine.ready:
             self._hashing = True
             self.scanner.start(engine.source.path)

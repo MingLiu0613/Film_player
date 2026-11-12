@@ -22,6 +22,8 @@ class Source:
 class Engine(QObject):
     changed = Signal()
     failed = Signal(str)
+    open_started = Signal()
+    ended = Signal()
 
     def __init__(self, video_sink, parent=None):
         super().__init__(parent)
@@ -88,6 +90,7 @@ class Engine(QObject):
             self.media = None
 
     def open(self, path):
+        self.open_started.emit()
         self._dispose_media()
         self.source, self.error = None, ''
         self.ready, self.loading = False, True
@@ -126,6 +129,8 @@ class Engine(QObject):
         self.media.pause()  # Preroll the first frame without starting playback.
 
     def _status(self, *_):
+        if self.media and self.media.mediaStatus() == QMediaPlayer.EndOfMedia:
+            self.ended.emit()
         if self.media and self.media.mediaStatus() in (
             QMediaPlayer.LoadedMedia, QMediaPlayer.BufferedMedia):
             if not self.media.hasVideo():
@@ -191,10 +196,12 @@ class Engine(QObject):
             else:
                 self.media.pause()
 
-    def seek_absolute(self, position_us):
+    def seek_absolute(self, position_us, immediate=False):
         if self.ready:
             self._target = min(self.duration_us, max(0, int(position_us))) // 1000 * 1000
             self._seek_timer.start()
+            if immediate:
+                self._flush_seek()
             self.changed.emit()
 
     def _flush_seek(self):
