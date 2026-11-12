@@ -1,6 +1,7 @@
 import sqlite3
 import unittest
 import uuid
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 from PySide6.QtCore import Qt, QEvent, QTimer
@@ -76,10 +77,12 @@ class AnalysisTests(unittest.TestCase):
 
     def test_text_keyboard_priority_and_real_write_failure_retains_text(self):
         self.draft()
+        self.window.engine.set_playing(True)
         self.window.annotation.setFocus()
         QTest.keyClicks(self.window.annotation, 'm[] ')
         self.assertIsNotNone(self.window.loop.interval)
         self.assertEqual(self.window.engine.rate, 1)
+        self.assertTrue(self.window.engine.playing)
         saved_path = self.store.path
         self.store.path = saved_path / 'not-a-database'
         try:
@@ -89,6 +92,10 @@ class AnalysisTests(unittest.TestCase):
         finally:
             self.store.path = saved_path
         self.assertTrue(self.window.save_annotation())
+        self.window.annotation.setPlainText('关闭前保存')
+        with patch.object(self.window, 'ask_unsaved', return_value='save'):
+            self.assertTrue(self.window.close())
+        self.assertEqual(self.store.load(self.gid).data['sources'][0]['rounds'][0]['annotate'], '关闭前保存')
 
     def test_missing_source_text_survives_and_relink_checks_full_identity(self):
         self.draft()
@@ -121,7 +128,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertFalse(self.window.save_annotation())
         self.assertEqual(self.window.annotation.toPlainText(), '未覆盖的草稿')
         self.assertEqual(self.window.draft_revision, old_revision)
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("CREATE TRIGGER deny_save BEFORE UPDATE ON games BEGIN SELECT RAISE(ABORT, 'test disk failure'); END")
         with self.assertRaises(LibraryError):
             self.store.save_round(self.gid, source_id, Round(1000000, 2000000, '不得落库'))

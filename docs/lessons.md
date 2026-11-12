@@ -1,5 +1,17 @@
 # 开发验证经验
 
+## LESSON-20261112-sqlite-context：连接上下文只管理事务
+
+- Date: 2026-11-12
+- Tags: sqlite, validation, backup
+- Applicable scenarios: 临时连接、备份、测试辅助查询。
+- Severity: low
+- Source: 最终单元测试日志的 unclosed database ResourceWarning。
+- Problem: with sqlite3.connect 会在退出时提交/回滚，但不关闭连接。
+- Root cause: 把连接的事务上下文误认为资源关闭上下文。
+- Fix: 用 contextlib.closing 管理连接寿命，保留内层事务上下文。
+- Prevention: 检查通过测试的资源警告，备份目标和辅助连接也必须显式关闭。
+
 ## LESSON-20261112-association-mode：关联新比赛必须切换身份核验上下文
 
 - Date: 2026-11-12

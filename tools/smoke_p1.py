@@ -4,6 +4,7 @@ import json
 import sqlite3
 import time
 import uuid
+from contextlib import closing
 from pathlib import Path
 from PySide6.QtCore import QEvent
 from PySide6.QtWidgets import QApplication
@@ -92,7 +93,7 @@ def main():
     wait(lambda: not window.engine.seeking)
     window.annotation.setPlainText('继续标注\n更新原回合')
     assert window.save_annotation()
-    with sqlite3.connect(path) as db:
+    with closing(sqlite3.connect(path)) as db, db:
         assert db.execute('SELECT COUNT(*) FROM games').fetchone()[0] == 1
     source = Store.source(store.load(gid).data, sid)
     assert len(source['rounds']) == 2 and source['rounds'][1]['annotate'] == '继续标注\n更新原回合'

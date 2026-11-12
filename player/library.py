@@ -4,7 +4,7 @@ import json
 import os
 import sqlite3
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, closing
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from PySide6.QtCore import QStandardPaths
@@ -190,7 +190,8 @@ class Store:
         if Path(destination).resolve() == self.path.resolve():
             raise LibraryError('备份目标必须与当前数据库不同。')
         try:
-            with self._connect() as original, sqlite3.connect(destination) as target:
-                original.backup(target)
+            with self._connect() as original, closing(sqlite3.connect(destination)) as target:
+                with target:
+                    original.backup(target)
         except sqlite3.Error:
             raise LibraryError('数据库备份失败，请检查目标路径。') from None

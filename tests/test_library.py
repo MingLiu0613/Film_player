@@ -2,6 +2,7 @@ import json
 import sqlite3
 import unittest
 import uuid
+from contextlib import closing
 from pathlib import Path
 from player.library import Store, Round, LibraryError
 from player.identity import identify
@@ -26,7 +27,7 @@ class LibraryTests(unittest.TestCase):
         restarted = Store(self.path).load(gid)
         self.assertEqual(restarted.data['name'], '更名')
         self.assertEqual(len(restarted.data['sources']), 2)
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             self.assertEqual(db.execute('SELECT COUNT(*) FROM games').fetchone()[0], 1)
 
     def test_corrupt_and_unknown_version_are_not_overwritten(self):
@@ -35,7 +36,7 @@ class LibraryTests(unittest.TestCase):
             Store(self.path)
         self.assertEqual(self.path.read_bytes(), b'not a database')
         other = self.path.with_name(uuid.uuid4().hex + '.sqlite3')
-        with sqlite3.connect(other) as db:
+        with closing(sqlite3.connect(other)) as db, db:
             db.execute('PRAGMA user_version=99')
         with self.assertRaises(LibraryError):
             Store(other)

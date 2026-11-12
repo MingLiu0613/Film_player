@@ -45,6 +45,8 @@ DDIA confirmed；Refactoring proceed；P0 安全网覆盖当前修改，未更�
 
 ## Book Gate 收尾
 
+收尾检查发现备份目标和部分测试辅助连接的 ResourceWarning，已用显式 closing 保留事务并关闭连接。相关备份用例与串行全量 34 项通过，覆盖边循环边输入和关闭前保存。并行构建期间一次累计验证等待被中断，未定位到确定原因，不作为通过证据；此后串行全量重新完成。后续正式验证与构建串行执行，避免同时控制桌面验证环境。
+
 | 审核 | Gate state | 实际结论 |
 |---|---|---|
 | DDD | passed | confirmed；Game 是数据库聚合记录，Source ID 与路径分离，Round 三字段，会话循环不落库；P2 不进入 |
