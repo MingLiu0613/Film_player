@@ -1,5 +1,17 @@
 # 开发验证经验
 
+## LESSON-20261126-audio-default-device：默认音频设备变化须显式跟随
+
+- Date: 2026-11-26
+- Tags: qt, audio, windows, validation
+- Applicable scenarios: 播放器启动后连接耳机、切换系统默认输出设备。
+- Severity: medium
+- Source: 运行中 exe 的 Windows Core Audio 会话及 `tests/test_audio.py` 的失败回归。
+- Problem: 视频正常播放且应用有音频峰值，但输出仍在已静音的旧扬声器，未跟随当前默认耳机。
+- Root cause: Qt 6.12 的 QAudioOutput 构造时选定当时的默认设备；应用未监听 QMediaDevices.audioOutputsChanged 并更新输出。
+- Fix: 引擎持有设备监视器，收到设备变化通知后仅在设备不同的情况下更新音频输出，保留媒体、速度、位置、音量和播放状态。
+- Prevention: 解码缓冲不等于用户能听见声音；排查应同时检查实际应用会话的设备、静音、音量与峰值。回归覆盖 MP4 / MKV、播放 / 暂停和重复设备通知，物理热插拔与主观音画同步仍需实机确认。
+
 ## LESSON-20261112-native-value-sync：原生控件值同步与用户动作分开
 
 - Date: 2026-11-12
@@ -107,3 +119,17 @@
 - Root cause: PyInstaller 从宿主 PATH 收集了 Poppler 的 ICU，Qt 实际依赖 Windows 系统 ICU，同名库的导出符号不兼容。
 - Fix: 构建子进程使用 Python 和 Windows 系统目录的 PATH，重新 clean build；包内 QtWidgets、QtMultimedia、QtMultimediaWidgets 的原生加载与 ICU 来源验证通过。
 - Prevention: 不将构建成功当运行成功；新进程检查包内动态库，保留本机构建环境边界，不改系统 PATH。
+
+## LESSON-20261119-qt-dynamic-label-size：最小窗口必须覆盖动态长文本
+
+- Date: 2026-11-19
+- Tags: qt, ui, geometry, validation
+- Applicable scenarios: 固定最小窗口中的动态按钮、标题、侧栏与表单布局。
+- Severity: medium
+- Source: `tests/test_presentation.py` 长比赛名、已保存列表、循环与草稿组合的失败几何回归。
+- Problem: 空态 640×420 截图正常，但长比赛名使布局的 minimumSizeHint 达到 814px；实际窗口仍可能保持 640px，使子控件被挤压。
+- Root cause: 动态 QPushButton 文本参与最小尺寸计算；仅检查窗口实际尺寸或空态截图，不能证明布局支持声明的最小宽度。
+- Fix: 以原有短操作名的系统字体度量约束纯展示按钮尺寸建议，仅在绘制时省略长文本，保留实际文字、信号与业务逻辑。
+- Prevention: 同时断言 minimumSizeHint、实际窗口尺寸及可见子控件矩形；用长动态文本、列表、草稿和状态栏组合构造最小窗口，不能只依赖默认空态截图。
+- 同类边界：QComboBox 默认内容宽度策略也会被长选项撑大；真实打开比赛模态框曾达 1282px。限定展示尺寸策略后，以真实模态入口验证对话框宽度，保留选项原文与数据；省略按钮同时用 tooltip 暴露实际 label，避免只剩不可辨识的省略片段。
+- 字体度量边界：省略算法必须使用实际绘制控件的 fontMetrics。标题改为 18px / 600 后，父窗口 14px 度量生成的字符串在两种窗口尺寸都超宽；以标题自身度量计算，并断言真实文字宽度、扩展名和完整 tooltip，才能验证省略结果而不只是 QLabel 矩形。

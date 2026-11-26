@@ -9,7 +9,7 @@ from pathlib import Path
 
 os.environ['QT_MEDIA_BACKEND'] = 'ffmpeg'
 from PySide6.QtCore import QObject, Signal, QTimer, QUrl
-from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QMediaMetaData
+from PySide6.QtMultimedia import QAudioOutput, QMediaDevices, QMediaPlayer, QMediaMetaData
 
 
 @dataclass(frozen=True)
@@ -31,6 +31,8 @@ class Engine(QObject):
         self.sink.videoFrameChanged.connect(self._frame)
         self.audio = QAudioOutput(self)
         self.audio.setVolume(1)
+        self._devices = QMediaDevices(self)
+        self._devices.audioOutputsChanged.connect(self._sync_audio_device)
         self.media = None
         self.source = None
         self.error = ''
@@ -49,6 +51,13 @@ class Engine(QObject):
         self._load_timer.setSingleShot(True)
         self._load_timer.setInterval(30000)
         self._load_timer.timeout.connect(lambda: self._fail('打开超时。请确认文件已下载到本机，然后重新选择。'))
+
+    def _sync_audio_device(self):
+        # QAudioOutput captures the default at construction. Follow later
+        # headset/default changes without reopening media or changing volume.
+        device = self._devices.defaultAudioOutput()
+        if self.audio.device() != device:
+            self.audio.setDevice(device)
 
     @property
     def duration_us(self):

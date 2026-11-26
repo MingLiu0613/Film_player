@@ -1,6 +1,7 @@
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QFormLayout, QComboBox, QLineEdit, QLabel, QDialogButtonBox
+from PySide6.QtWidgets import QDialog, QFormLayout, QLineEdit, QLabel, QDialogButtonBox
 from .library import LibraryError
+from .theme import form_spacing, ComboBox
 
 
 class GameDialog(QDialog):
@@ -10,7 +11,10 @@ class GameDialog(QDialog):
         self.setWindowTitle('关联比赛')
         self.setMinimumWidth(400)
         layout = QFormLayout(self)
-        self.choice = QComboBox()
+        form_spacing(layout)
+        self.choice = ComboBox()
+        self.choice.setSizeAdjustPolicy(ComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.choice.setMinimumContentsLength(12)
         if not required:
             self.choice.addItem('稍后填写', None)
         self.choice.addItem('新建比赛', 'new')
@@ -26,6 +30,7 @@ class GameDialog(QDialog):
             self.fields[key] = field
             layout.addRow(label, field)
         self.feedback = QLabel('')
+        self.feedback.setProperty('secondary', True)
         self.feedback.setWordWrap(True)
         self.feedback.setTextFormat(Qt.PlainText)
         layout.addRow(self.feedback)

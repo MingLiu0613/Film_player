@@ -2,7 +2,7 @@ from PySide6.QtCore import Qt, QEvent, QMetaObject, Q_ARG
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                                QHBoxLayout, QPushButton, QLabel, QSlider,
                                QFileDialog, QLineEdit, QTextEdit, QAbstractSpinBox,
-                               QDialog, QFormLayout, QDialogButtonBox, QComboBox,
+                               QDialog, QFormLayout, QDialogButtonBox,
                                QSplitter, QPlainTextEdit)
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from .engine import Engine
@@ -13,6 +13,7 @@ from .identity import Scanner
 from .game_dialog import GameDialog
 from .loop import Loop
 from .review import ReviewMixin
+from .theme import STYLE, form_spacing, ComboBox, ElidedButton
 
 
 def clock(us):
@@ -27,6 +28,7 @@ class JumpDialog(QDialog):
         self.setWindowTitle('跳转设置')
         self.setMinimumWidth(360)
         layout = QFormLayout(self)
+        form_spacing(layout)
         self.small = QLineEdit(str(settings.small_seconds))
         self.large = QLineEdit(str(settings.large_seconds))
         self.small.setAccessibleName('小跳秒数')
@@ -34,8 +36,11 @@ class JumpDialog(QDialog):
         layout.addRow('小跳（秒）', self.small)
         layout.addRow('大跳（秒）', self.large)
         help_text = QLabel('← / → 小跳　Shift + ← / → 大跳')
+        help_text.setWordWrap(True)
+        help_text.setProperty('secondary', True)
         layout.addRow(help_text)
         self.feedback = QLabel(settings.warning)
+        self.feedback.setProperty('secondary', True)
         self.feedback.setWordWrap(True)
         layout.addRow(self.feedback)
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
@@ -74,27 +79,32 @@ class Window(ReviewMixin, QMainWindow):
         self.scanner = Scanner(self)
         self.scanner.finished.connect(self._identity_ready)
         root = QWidget()
+        root.setObjectName('workspace')
         self.setCentralWidget(root)
         outer = QHBoxLayout(root)
         outer.setContentsMargins(0, 0, 0, 0)
         self.splitter = QSplitter(Qt.Horizontal)
+        self.splitter.setHandleWidth(6)
+        self.splitter.setChildrenCollapsible(False)
         outer.addWidget(self.splitter)
         content = QWidget()
         self.splitter.addWidget(content)
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(12)
         header = QHBoxLayout()
         self.title = QLabel('篮球录像')
+        self.title.setObjectName('title')
         self.title.setTextFormat(Qt.PlainText)
         self.title.setMinimumWidth(0)
         self.title.setSizePolicy(self.title.sizePolicy().Policy.Ignored,
                                  self.title.sizePolicy().Policy.Preferred)
-        header.addWidget(self.title, 1)
+        layout.addWidget(self.title)
+        header.setSpacing(8)
         self.open_button = QPushButton('打开录像')
         self.open_button.clicked.connect(self.choose_file)
         header.addWidget(self.open_button)
-        self.game_button = QPushButton('关联比赛')
+        self.game_button = ElidedButton('关联比赛')
         self.game_button.setToolTip('补填比赛信息或修改当前录像的比赛关联')
         self.game_button.clicked.connect(self.associate_game)
         self.game_button.setEnabled(self.store is not None)
@@ -106,6 +116,9 @@ class Window(ReviewMixin, QMainWindow):
         self.settings_button = QPushButton('跳转设置')
         self.settings_button.clicked.connect(self.show_settings)
         header.addWidget(self.settings_button)
+        for button in (self.open_button, self.game_button, self.open_game_button, self.settings_button):
+            button.setProperty('compact', True)
+        header.addStretch()
         layout.addLayout(header)
         self.video = QVideoWidget()
         self.video.setFocusPolicy(Qt.StrongFocus)
@@ -120,6 +133,8 @@ class Window(ReviewMixin, QMainWindow):
         loop_row = QHBoxLayout(self.loop_bar)
         loop_row.setContentsMargins(0, 0, 0, 0)
         self.loop_status = QLabel()
+        self.loop_status.setWordWrap(True)
+        self.loop_status.setProperty('secondary', True)
         loop_row.addWidget(self.loop_status, 1)
         self.cancel_mark = QPushButton('取消起点')
         self.cancel_mark.clicked.connect(lambda: self.actions.dispatch(Action.CANCEL_START))
@@ -138,11 +153,13 @@ class Window(ReviewMixin, QMainWindow):
         self.timeline.setRange(0, 1000000)
         self.timeline.sliderMoved.connect(self.preview)
         self.timeline.sliderReleased.connect(self.scrub)
-        controls.addWidget(self.timeline, 1)
+        layout.addWidget(self.timeline)
         self.time = QLabel('00:00:00 / 00:00:00')
         self.time.setAccessibleName('当前时间和总时长')
+        self.time.setProperty('secondary', True)
         controls.addWidget(self.time)
-        self.speed = QComboBox()
+        controls.addStretch()
+        self.speed = ComboBox()
         self.speed.setAccessibleName('播放速度')
         self.speed.setToolTip('[ 降一档　] 升一档')
         for rate in RATES:
@@ -159,25 +176,7 @@ class Window(ReviewMixin, QMainWindow):
         self.actions = Actions(self.engine, self.settings, self.loop, self.before_action)
         self.engine.changed.connect(self.refresh)
         QApplication.instance().installEventFilter(self)
-        self.setStyleSheet('''
-            QMainWindow, QDialog, QSplitter > QWidget { background: #151719; color: #f0f1f2; }
-            QWidget { font-size: 14px; }
-            QLabel { color: #d9dddf; }
-            QPushButton, QComboBox { background: #292d30; color: #f0f1f2;
-                border: 1px solid #4a5055; border-radius: 5px; padding: 9px 14px; }
-            QPushButton:hover { background: #383f43; }
-            QPushButton:focus, QComboBox:focus { border: 2px solid #b1d6c3; }
-            QPushButton:disabled { color: #8c9499; border-color: #33383c; }
-            QSlider::groove:horizontal { height: 5px; background: #444b50; }
-            QSlider::sub-page:horizontal { background: #b1d6c3; }
-            QSlider::handle:horizontal { width: 16px; margin: -6px 0;
-                border-radius: 8px; background: #e0f2e7; }
-            QListWidget { background: #222629; color: #f0f1f2; border: 1px solid #68737a; }
-            QListWidget::item { padding: 8px; }
-            QListWidget::item:selected { background: #b1d6c3; color: #151719; }
-            QLineEdit, QPlainTextEdit { background: #222629; color: #f0f1f2; padding: 8px;
-                border: 1px solid #68737a; border-radius: 4px; }
-        ''')
+        self.setStyleSheet(STYLE)
         self.refresh()
 
     def choose_file(self):
@@ -291,7 +290,7 @@ class Window(ReviewMixin, QMainWindow):
             QMetaObject.invokeMethod(self.speed, 'setCurrentIndex', Qt.QueuedConnection, Q_ARG(int, rate_index))
         self.play_button.setText('暂停' if engine.playing else '播放')
         name = engine.source.name if engine.source else '篮球录像'
-        self.title.setText(self.fontMetrics().elidedText(name, Qt.ElideMiddle, self.title.width()))
+        self.title.setText(self.title.fontMetrics().elidedText(name, Qt.ElideMiddle, self.title.width()))
         self.title.setToolTip(name)
         message = engine.error or self.notice or ('正在打开本地录像…' if engine.loading else '')
         if not message and self._hashing:

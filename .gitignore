@@ -2,7 +2,10 @@
 __pycache__/
 *.py[cod]
 .agents/
-.codex/
+.codex/*
+!.codex/agents/
+.codex/agents/*
+!.codex/agents/*.toml
 .local/
 build/
 dist/

@@ -2,6 +2,19 @@
 
 本地桌面播放器，已实现 P0 与 P1.1–P1.4。最新产品基线见 [PRD v2.3](docs/PRD-v2.3.md)，P1 实测与待实机项目见 [验证记录](docs/P1-VALIDATION.md)。已有下载工具及本地录像保留在 `filmroom/`，播放器不依赖 libtorrent。
 
+## Codex 角色团队
+
+项目提供产品经理、工程师、设计师、测试人员四个可复用角色。职责、共享工作树写入交接和验证边界见 [团队协作规则](docs/AGENT-TEAM.md)。在支持项目角色发现的 Codex 中，可复制以下提示，将方括号内容换成当前任务：
+
+```text
+请调用 product_manager subagent，针对 [目标] 阅读项目事实，明确本次范围、非目标、业务规则和可观察验收；只读交付方案。
+请调用 designer subagent，针对 [已确认需求] 设计极简 Qt 原生界面，交付布局、控件、交互状态和验收标准；只读交付方案。
+请调用 engineer subagent，按 [已确认需求与设计] 实现 [范围]；由主会话指定允许写入路径，完成开发验证并交接 tester。
+请调用 tester subagent，独立验收 [范围]；先由主会话交接验证环境和授权测试资产写入路径，使用项目工具生成验证证据，生产修复交回 engineer。
+```
+
+只调用当前任务需要的角色；客户端未提供按角色名加载能力时，由主会话读取 `.codex/agents/` 下的对应定义后在子任务提示中绑定职责。角色继承父会话权限，不构成独立沙箱。
+
 ## Windows
 
 安装官方 Python **3.13（64 位）** 和 Git。以下命令在仓库根目录执行：
@@ -16,11 +29,31 @@ py -3.13 -m venv .venv
 
 安装 python.org Python **3.13**（universal2）及 Git。固定 Qt 6.12 wheel 要求 **macOS 14+**，提供 Apple Silicon / Intel universal2；已核对 wheel 可解析，实际构建和播放待 Mac 验收。
 
+第一次在 Mac 使用时，先从 GitHub 克隆当前开发分支（将 `<仓库HTTPS地址>` 换成实际地址）：
+
+```bash
+git clone --branch feature/p1-analysis <仓库HTTPS地址> NBA_Film
+cd NBA_Film
+python3.13 --version
+```
+
+然后在项目目录创建 Mac 自己的虚拟环境并启动：
+
 ```bash
 python3.13 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m player
 ```
+
+之后同步 Windows 上已推送的更新：
+
+```bash
+git pull --ff-only
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m player
+```
+
+不要将 Windows 的 `.venv` 或 `dist/` 拷到 Mac。首次验证可先打开 Mac 本地的一份有声 MP4 / MKV，确认播放、暂停、跳转及耳机声音；不需要安装 `filmroom/requirements.txt`，其中的下载依赖与播放器运行无关。FFmpeg 命令行仅在生成自动测试样片时需要。
 
 这是直接运行源码的原生桌面应用，无需 Node、Web 服务或系统播放器。创建环境、安装固定依赖即完成运行环境构建。两端使用同一分支，提交后在另一台电脑 `git pull --ff-only`；首次使用 `git clone <你的仓库地址>`，然后进入克隆目录执行以上命令。不要复制 `.venv`。
 

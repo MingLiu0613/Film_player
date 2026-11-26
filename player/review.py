@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QLabel, QPushButton, QPlain
 from PySide6.QtGui import QColor
 from .library import Round, Store, LibraryError
 from .actions import Action
+from .theme import ComboBox
 
 
 def interval_text(round_value):
@@ -23,22 +24,28 @@ class ReviewMixin:
         self._save_when_ready = False
         self._scan_mode = 'link'
         self.review_panel = QWidget()
+        self.review_panel.setObjectName('reviewPanel')
         self.review_panel.setMinimumWidth(260)
         column = QVBoxLayout(self.review_panel)
-        column.setContentsMargins(12, 16, 16, 16)
+        column.setContentsMargins(16, 16, 16, 16)
+        column.setSpacing(12)
         self.list_title = QLabel('本场回合')
+        self.list_title.setProperty('section', True)
         column.addWidget(self.list_title)
         self.round_list = QListWidget()
         self.round_list.setAccessibleName('本场回合列表')
         self.round_list.setMinimumHeight(100)
-        self.round_list.setMaximumHeight(240)
+        self.round_list.setMaximumHeight(180)
         self.round_list.itemClicked.connect(self.choose_round_item)
         self.round_list.itemActivated.connect(self.choose_round_item)
         column.addWidget(self.round_list)
         self._list_signature = self._list_selection = None
         self.analysis_title = QLabel('回合分析')
+        self.analysis_title.setProperty('section', True)
         column.addWidget(self.analysis_title)
         self.interval_label = QLabel()
+        self.interval_label.setWordWrap(True)
+        self.interval_label.setProperty('secondary', True)
         column.addWidget(self.interval_label)
         self.annotation = QPlainTextEdit()
         self.annotation.setAccessibleName('回合分析文本')
@@ -46,6 +53,7 @@ class ReviewMixin:
         self.annotation.textChanged.connect(self.update_review)
         column.addWidget(self.annotation, 1)
         self.save_button = QPushButton('保存分析')
+        self.save_button.setProperty('primary', True)
         self.save_button.clicked.connect(self.save_annotation)
         column.addWidget(self.save_button)
         self.relink_button = QPushButton('重新定位录像')
@@ -217,8 +225,13 @@ class ReviewMixin:
                 return
             dialog = QDialog(self)
             dialog.setWindowTitle('打开比赛')
+            dialog.setMinimumWidth(400)
             layout = QVBoxLayout(dialog)
-            choice = QComboBox()
+            layout.setContentsMargins(20, 20, 20, 20)
+            layout.setSpacing(12)
+            choice = ComboBox()
+            choice.setSizeAdjustPolicy(ComboBox.AdjustToMinimumContentsLengthWithIcon)
+            choice.setMinimumContentsLength(12)
             for record in records:
                 choice.addItem(record.data['name'], record.game_id)
             layout.addWidget(choice)
