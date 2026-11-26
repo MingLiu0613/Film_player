@@ -29,11 +29,11 @@ py -3.13 -m venv .venv
 
 安装 python.org Python **3.13**（universal2）及 Git。固定 Qt 6.12 wheel 要求 **macOS 14+**，提供 Apple Silicon / Intel universal2；已核对 wheel 可解析，实际构建和播放待 Mac 验收。
 
-第一次在 Mac 使用时，先从 GitHub 克隆当前开发分支（将 `<仓库HTTPS地址>` 换成实际地址）：
+第一次在 Mac 使用时，先从 GitHub 克隆当前开发分支：
 
 ```bash
-git clone --branch feature/p1-analysis <仓库HTTPS地址> NBA_Film
-cd NBA_Film
+git clone --branch feature/p1-analysis https://github.com/MingLiu0613/Film_player.git
+cd Film_player
 python3.13 --version
 ```
 
@@ -55,9 +55,9 @@ git pull --ff-only
 
 不要将 Windows 的 `.venv` 或 `dist/` 拷到 Mac。首次验证可先打开 Mac 本地的一份有声 MP4 / MKV，确认播放、暂停、跳转及耳机声音；不需要安装 `filmroom/requirements.txt`，其中的下载依赖与播放器运行无关。FFmpeg 命令行仅在生成自动测试样片时需要。
 
-这是直接运行源码的原生桌面应用，无需 Node、Web 服务或系统播放器。创建环境、安装固定依赖即完成运行环境构建。两端使用同一分支，提交后在另一台电脑 `git pull --ff-only`；首次使用 `git clone <你的仓库地址>`，然后进入克隆目录执行以上命令。不要复制 `.venv`。
+这是直接运行源码的原生桌面应用，无需 Node、Web 服务或系统播放器。创建环境、安装固定依赖即完成运行环境构建。两端使用同一分支，提交并推送后在另一台电脑 `git pull --ff-only`；首次使用按上面的命令克隆并安装。不要复制 `.venv`。
 
-当前分支为 `feature/p1-analysis`，P0 保留在 `feature/p0-player`。尚未提供 GitHub 地址，因此没有配置 origin 或推送。拿到空 GitHub 仓库后执行 `git remote add origin <仓库地址>` 和 `git push -u origin feature/p1-analysis`。另一台电脑执行 `git clone -b feature/p1-analysis <仓库地址>`。如果远端已有历史，先 fetch 并检查历史，避免强制覆盖。
+GitHub 仓库为 [MingLiu0613/Film_player](https://github.com/MingLiu0613/Film_player)，当前开发分支为 `feature/p1-analysis`。日常在修改所在电脑提交后执行 `git push`，再在另一台电脑执行 `git pull --ff-only`。如果两端都修改了代码，先提交各自改动并处理分支分歧，避免强制覆盖。旧 P0 基线仍保留在本地 `feature/p0-player` 分支。
 
 ## 构建独立桌面应用
 
