@@ -17,9 +17,13 @@ def main():
     directories = [os.add_dll_directory(str(base / part)) for part in ('', 'PySide6', 'shiboken6')]
     handles = []
     result = {}
-    for name in ('QtWidgets', 'QtMultimedia', 'QtMultimediaWidgets'):
+    for name in ('QtWidgets', 'QtMultimedia', 'QtSvg'):
         handles.append(ctypes.WinDLL(str(base / 'PySide6' / f'{name}.pyd')))
         result[name] = 'loaded'
+    # QtMultimedia can load successfully even when the FFmpeg plugin cannot.
+    plugin = base / 'PySide6' / 'plugins' / 'multimedia' / 'ffmpegmediaplugin.dll'
+    handles.append(ctypes.WinDLL(str(plugin)))
+    result['ffmpegmediaplugin'] = 'loaded'
     handles.append(ctypes.WinDLL(str(base / '_sqlite3.pyd')))
     result['SQLite'] = 'loaded'
     icu = ctypes.WinDLL('icuuc.dll')
@@ -34,7 +38,7 @@ def main():
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(result, indent=2), encoding='utf-8')
     target.with_suffix('.md').write_text(
-        '# Windows 打包依赖验证\n\n在新进程中加载打包产物的三个 Qt 原生扩展均成功，ICU 来自 Windows 系统。\n'
+        '# Windows 打包依赖验证\n\n三个 Qt 原生扩展、FFmpeg 播放插件和 SQLite 均加载成功，ICU 来自 Windows 系统。\n'
         '这证明原生依赖加载，不替代手工播放验收。\n', encoding='utf-8')
     print(json.dumps(result))
 

@@ -35,6 +35,10 @@ class RoundListTests(unittest.TestCase):
                 if self.window.round_list.item(i).data(Qt.UserRole) is not None]
 
     def click(self, item):
+        if self.window.mode != 'list':
+            self.window.list_button.click()
+            QTest.qWait(340)
+        self.assertTrue(self.window.round_list.isVisible())
         self.window.round_list.scrollToItem(item)
         APP.processEvents()
         QTest.mouseClick(self.window.round_list.viewport(), Qt.LeftButton,

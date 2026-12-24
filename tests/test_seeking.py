@@ -135,6 +135,14 @@ class SeekingTests(unittest.TestCase):
         wait(lambda: 0 < self.engine.presented_position_us < 1000000)
         self.assertTrue(self.engine.playing)
 
+    def test_exact_paused_frame_needs_no_second_decode(self):
+        self.at(60)
+        self.assertEqual(self.engine.presented_position_us, 60000000)
+        self.engine.seek_absolute(60000000, immediate=True)
+        self.assertFalse(self.engine.seeking)
+        self.window.loop.mark()
+        self.assertEqual(self.window.loop.start, 60000000)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -27,7 +27,7 @@ def main():
 
     def capture(widget, name):
         APP.processEvents()
-        QTest.qWait(70)
+        QTest.qWait(340)
         if widget is window:
             # Constructed states do not emit media refresh signals. Recompute
             # display text after the layout has settled, as the UI tests do.
@@ -61,9 +61,11 @@ def main():
         window.refresh()
         window.annotation.setFocus()
         capture(window, '03-list-draft-640')
+        window.list_button.click()
         window.round_list.setCurrentRow(1)
         window.round_list.setFocus()
         capture(window, '04-list-selection-focus')
+        window.edit_button.click()
         # Enable the real combo solely to inspect its popup drawing in this
         # constructed, unloaded state. This is not playback evidence.
         window.speed.setEnabled(True)
@@ -76,6 +78,14 @@ def main():
         capture(window, '06-missing-source-feedback')
         jump = JumpDialog(window.settings, window)
         jump.show()
+        capture(jump, '07a-jump-initial')
+        for index, name in [(1, '07b-shortcuts'), (0, '07c-jump-return')]:
+            QTest.mouseClick(jump.tabs, Qt.LeftButton, pos=jump.tabs.tabRect(index).center())
+            jump.tabs.slide.pause()
+            jump.tabs.slide.setCurrentTime(16)
+            capture(jump, name + '-16ms')
+            jump.tabs.slide.resume()
+            capture(jump, name)
         jump.small.setText('0')
         jump.large.setText('文字')
         jump.save()

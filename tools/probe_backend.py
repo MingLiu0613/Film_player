@@ -1,16 +1,19 @@
 """Early real-decoder feasibility probe; no player UI. Paths are never reported."""
 import argparse
 import json
-import os
 import platform
+import sys
 import time
 from pathlib import Path
 
-os.environ['QT_MEDIA_BACKEND'] = 'ffmpeg'
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from player.media_backend import configure_media_backend
 from PySide6 import __version__
 from PySide6.QtCore import QUrl, qVersion
 from PySide6.QtWidgets import QApplication
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput, QVideoSink, QAudioBufferOutput
+
+_media_dll_directory = configure_media_backend()
 
 
 def wait(app, predicate, seconds=15):

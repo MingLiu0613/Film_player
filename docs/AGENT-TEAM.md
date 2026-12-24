@@ -1,5 +1,7 @@
 # Codex 角色团队
 
+所有角色开工先读 [项目 Bible](../BIBLE.md) 和 [项目交接规则](../AGENTS.md)。每次交接说明有哪些进展需要同步，由主会话合并更新 Bible，避免多角色同时改写。
+
 本项目提供四个可复用 subagent：`product_manager`、`engineer`、`designer`、`tester`。入口定义在 `.codex/agents/*.toml`，共同协作规则以本文件为唯一权威；项目事实与运行命令从 [README](../README.md)、现有产品文档和当前任务产物读取。
 
 ## 启动与调度

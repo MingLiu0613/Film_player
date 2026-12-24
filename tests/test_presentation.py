@@ -1,4 +1,5 @@
 """Presentation geometry only; constructed state is not media evidence."""
+import sys
 import unittest
 import uuid
 from pathlib import Path
@@ -47,13 +48,14 @@ class PresentationTests(unittest.TestCase):
         w.loop.message = '循环中 · M 开始新回合'
         w.set_draft(Round(600_123_000, 612_987_000, '中文分析\n第二行'))
         w.refresh()
+        w.show_mode('edit')
 
     def test_minimum_window_long_game_list_draft_and_loop_remain_640_by_420(self):
         self.populate()
         w = self.window
         w.resize(640, 420)
         w.show()
-        QTest.qWait(120)
+        QTest.qWait(360)
         APP.processEvents()
         print(f'presentation requested=640x420 actual={w.width()}x{w.height()} '
               f'minimumHint={w.minimumSizeHint().width()}x{w.minimumSizeHint().height()}', flush=True)
@@ -81,7 +83,7 @@ class PresentationTests(unittest.TestCase):
             with self.subTest(size=(width, height)):
                 w.resize(width, height)
                 w.show()
-                QTest.qWait(60)
+                QTest.qWait(360)
                 w.refresh()
                 APP.processEvents()
                 self.assertEqual((w.width(), w.height()), (width, height))
@@ -91,9 +93,10 @@ class PresentationTests(unittest.TestCase):
                 self.assertLessEqual(w.title.fontMetrics().horizontalAdvance(w.title.text()),
                                      w.title.width(), 'elided title must fit its actual display font')
                 self.assertTrue(w.title.text().endswith('.mkv'))
-                self.assertGreater(w.round_list.verticalScrollBar().maximum(), 0)
+                self.assertFalse(w.round_list.isVisible())
+                self.assertTrue(w.annotation.hasFocus() or w.mode == 'edit')
                 for control in (w.open_button, w.game_button, w.open_game_button, w.settings_button,
-                                w.timeline, w.time, w.speed, w.round_list, w.interval_label,
+                                w.timeline, w.time, w.speed, w.interval_label,
                                 w.annotation, w.save_button, w.exit_loop):
                     self.assertTrue(control.isVisible())
                     self.assertTrue(control.parentWidget().rect().contains(control.geometry()),
@@ -102,6 +105,38 @@ class PresentationTests(unittest.TestCase):
                 for first, second in zip(buttons, buttons[1:]):
                     self.assertFalse(first.geometry().intersects(second.geometry()))
                 self.assertGreaterEqual(w.time.width(), w.time.fontMetrics().horizontalAdvance(w.time.text()))
+
+                w.list_button.click()
+                QTest.qWait(220)
+                self.assertTrue(w.round_list.isVisible())
+                self.assertFalse(w.annotation.isVisible())
+                self.assertTrue(w.round_list.parentWidget().rect().contains(w.round_list.geometry()))
+                self.assertGreater(w.round_list.verticalScrollBar().maximum(), 0)
+                w.edit_button.click()
+                QTest.qWait(220)
+                self.assertTrue(w.annotation.isVisible())
+
+    @unittest.skipIf(sys.platform == 'darwin', 'macOS keeps its platform window controls')
+    def test_chrome_tracks_window_state_and_respects_dirty_close(self):
+        w = self.window
+        w.show()
+        self.assertTrue(w.home.isVisible())
+        self.assertFalse(w.timeline.isVisible())
+        w.bar.maximize.click()
+        QTest.qWait(100)
+        self.assertTrue(w.isMaximized())
+        self.assertEqual(w.bar.maximize.symbol, 'restore')
+        w.bar.maximize.click()
+        self.assertFalse(w.isMaximized())
+        w.bar.minimize.click()
+        self.assertTrue(w.isMinimized())
+        w.showNormal()
+        self.populate()
+        w.annotation.setPlainText('保留草稿')
+        w.ask_unsaved = lambda: 'cancel'
+        w.bar.close_button.click()
+        self.assertTrue(w.isVisible())
+        self.assertEqual(w.annotation.toPlainText(), '保留草稿')
 
     def test_dialogs_long_game_and_invalid_feedback_fit_compact_window(self):
         self.populate()

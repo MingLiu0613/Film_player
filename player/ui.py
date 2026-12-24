@@ -1,19 +1,24 @@
+import sys
 from PySide6.QtCore import Qt, QEvent, QMetaObject, Q_ARG
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
-                               QHBoxLayout, QPushButton, QLabel, QSlider,
+                               QHBoxLayout, QLabel,
                                QFileDialog, QLineEdit, QTextEdit, QAbstractSpinBox,
-                               QDialog, QFormLayout, QDialogButtonBox,
+                               QDialog,
                                QSplitter, QPlainTextEdit)
-from PySide6.QtMultimediaWidgets import QVideoWidget
+from .motion import VideoSurface, Notice
 from .engine import Engine
-from .actions import Actions, Action, key_action, RATES
+from .actions import Actions, Action, RATES
+from .shortcuts import PLAYBACK, JUMPS, portable, editor_key, works_in_editor
 from .settings import Settings
 from .library import Store, LibraryError
 from .identity import Scanner
 from .game_dialog import GameDialog
 from .loop import Loop
 from .review import ReviewMixin
-from .theme import STYLE, form_spacing, ComboBox, ElidedButton
+from .theme import STYLE, ComboBox
+from .preferences import JumpDialog
+from .controls import Button, Timeline, app_icon
+from .home import TitleBar, Home
 
 
 def clock(us):
@@ -21,48 +26,14 @@ def clock(us):
     return f'{seconds // 3600:02}:{seconds // 60 % 60:02}:{seconds % 60:02}'
 
 
-class JumpDialog(QDialog):
-    def __init__(self, settings, parent):
-        super().__init__(parent)
-        self.settings = settings
-        self.setWindowTitle('跳转设置')
-        self.setMinimumWidth(360)
-        layout = QFormLayout(self)
-        form_spacing(layout)
-        self.small = QLineEdit(str(settings.small_seconds))
-        self.large = QLineEdit(str(settings.large_seconds))
-        self.small.setAccessibleName('小跳秒数')
-        self.large.setAccessibleName('大跳秒数')
-        layout.addRow('小跳（秒）', self.small)
-        layout.addRow('大跳（秒）', self.large)
-        help_text = QLabel('← / → 小跳　Shift + ← / → 大跳')
-        help_text.setWordWrap(True)
-        help_text.setProperty('secondary', True)
-        layout.addRow(help_text)
-        self.feedback = QLabel(settings.warning)
-        self.feedback.setProperty('secondary', True)
-        self.feedback.setWordWrap(True)
-        layout.addRow(self.feedback)
-        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
-        buttons.button(QDialogButtonBox.Save).setText('保存')
-        buttons.button(QDialogButtonBox.Cancel).setText('取消')
-        buttons.accepted.connect(self.save)
-        buttons.rejected.connect(self.reject)
-        layout.addRow(buttons)
-
-    def save(self):
-        errors = self.settings.update(self.small.text(), self.large.text())
-        self.small.setText(str(self.settings.small_seconds))
-        self.large.setText(str(self.settings.large_seconds))
-        self.feedback.setText('\n'.join(errors))
-        if not errors:
-            self.accept()
-
-
 class Window(ReviewMixin, QMainWindow):
     def __init__(self, settings=None, store=None):
         super().__init__()
         self.setWindowTitle('篮球录像')
+        if sys.platform != 'darwin':
+            self.setWindowFlag(Qt.FramelessWindowHint)
+        self.setWindowIcon(app_icon())
+        self.setAcceptDrops(True)
         self.resize(1100, 740)
         self.setMinimumSize(640, 420)
         self.composing = False
@@ -81,74 +52,80 @@ class Window(ReviewMixin, QMainWindow):
         root = QWidget()
         root.setObjectName('workspace')
         self.setCentralWidget(root)
-        outer = QHBoxLayout(root)
-        outer.setContentsMargins(0, 0, 0, 0)
-        self.splitter = QSplitter(Qt.Horizontal)
-        self.splitter.setHandleWidth(6)
-        self.splitter.setChildrenCollapsible(False)
-        outer.addWidget(self.splitter)
-        content = QWidget()
-        self.splitter.addWidget(content)
-        layout = QVBoxLayout(content)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(12)
-        header = QHBoxLayout()
+        self.workspace = root
+        outer = QVBoxLayout(root)
+        outer.setContentsMargins(5, 5, 5, 5)
+        outer.setSpacing(0)
+        root.setMouseTracking(True)
         self.title = QLabel('篮球录像')
         self.title.setObjectName('title')
         self.title.setTextFormat(Qt.PlainText)
-        self.title.setMinimumWidth(0)
         self.title.setSizePolicy(self.title.sizePolicy().Policy.Ignored,
                                  self.title.sizePolicy().Policy.Preferred)
-        layout.addWidget(self.title)
-        header.setSpacing(8)
-        self.open_button = QPushButton('打开录像')
+        self.open_button = Button('打开录像', 'folder', icon_only=True)
         self.open_button.clicked.connect(self.choose_file)
-        header.addWidget(self.open_button)
-        self.game_button = ElidedButton('关联比赛')
-        self.game_button.setToolTip('补填比赛信息或修改当前录像的比赛关联')
+        self.game_button = Button('关联比赛', 'link', icon_only=True)
         self.game_button.clicked.connect(self.associate_game)
-        self.game_button.setEnabled(self.store is not None)
-        header.addWidget(self.game_button)
-        self.open_game_button = QPushButton('打开比赛')
+        self.open_game_button = Button('打开比赛', 'library', icon_only=True)
         self.open_game_button.clicked.connect(self.choose_game)
         self.open_game_button.setEnabled(self.store is not None)
-        header.addWidget(self.open_game_button)
-        self.settings_button = QPushButton('跳转设置')
+        self.settings_button = Button('设置', 'settings', icon_only=True)
         self.settings_button.clicked.connect(self.show_settings)
-        header.addWidget(self.settings_button)
-        for button in (self.open_button, self.game_button, self.open_game_button, self.settings_button):
-            button.setProperty('compact', True)
-        header.addStretch()
-        layout.addLayout(header)
-        self.video = QVideoWidget()
+        self.bar = TitleBar(self)
+        outer.addWidget(self.bar)
+        self.splitter = QSplitter(Qt.Horizontal)
+        self.splitter.setHandleWidth(1)
+        self.splitter.setChildrenCollapsible(False)
+        outer.addWidget(self.splitter, 1)
+        content = QWidget()
+        self.splitter.addWidget(content)
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(10, 2, 10, 9)
+        layout.setSpacing(6)
+        self.home = Home(self)
+        layout.addWidget(self.home, 1)
+        self.video = VideoSurface()
         self.video.setFocusPolicy(Qt.StrongFocus)
-        self.video.setToolTip('M 标记起点 / 终点；空格播放 / 暂停')
         layout.addWidget(self.video, 1)
-        self.message = QLabel('选择本地 MP4 或 MKV，开始看球。')
+        self.message = QLabel()
         self.message.setTextFormat(Qt.PlainText)
         self.message.setWordWrap(True)
         self.message.setAccessibleName('播放状态')
-        layout.addWidget(self.message)
-        self.loop_bar = QWidget()
+        self.feedback_bar = Notice()
+        feedback = QHBoxLayout(self.feedback_bar)
+        feedback.setContentsMargins(4, 2, 4, 2)
+        feedback.addWidget(self.message)
+        layout.addWidget(self.feedback_bar)
+        self.loop_bar = Notice()
         loop_row = QHBoxLayout(self.loop_bar)
-        loop_row.setContentsMargins(0, 0, 0, 0)
         self.loop_status = QLabel()
         self.loop_status.setWordWrap(True)
-        self.loop_status.setProperty('secondary', True)
+        self.loop_bar.setObjectName('loopBar')
+        self.loop_status.setObjectName('loopState')
+        loop_row.setContentsMargins(12, 3, 4, 3)
         loop_row.addWidget(self.loop_status, 1)
-        self.cancel_mark = QPushButton('取消起点')
+        self.cancel_mark = Button('取消起点', kind='secondary', height=30)
         self.cancel_mark.clicked.connect(lambda: self.actions.dispatch(Action.CANCEL_START))
-        self.exit_loop = QPushButton('关闭循环')
+        self.exit_loop = Button('关闭循环', kind='secondary', height=30)
         self.exit_loop.clicked.connect(lambda: self.actions.dispatch(Action.EXIT_LOOP))
         loop_row.addWidget(self.cancel_mark)
         loop_row.addWidget(self.exit_loop)
         layout.addWidget(self.loop_bar)
-        controls = QHBoxLayout()
-        self.play_button = QPushButton('播放')
-        self.play_button.setToolTip('空格：播放 / 暂停')
+        self.transport = QWidget()
+        controls = QHBoxLayout(self.transport)
+        controls.setContentsMargins(0, 0, 0, 0)
+        self.play_button = Button('播放', 'play', 'primary', icon_only=True, height=42)
         self.play_button.clicked.connect(lambda: self.actions.dispatch(Action.TOGGLE))
+        controls.setSpacing(4)
+        self.back = Button('快退', 'back', icon_only=True)
+        self.forward = Button('快进', 'forward', icon_only=True)
+        self.back.clicked.connect(lambda: self.actions.dispatch(Action.SMALL_BACK))
+        self.forward.clicked.connect(lambda: self.actions.dispatch(Action.SMALL_FORWARD))
+        controls.addWidget(self.back)
         controls.addWidget(self.play_button)
-        self.timeline = QSlider(Qt.Horizontal)
+        controls.addWidget(self.forward)
+        controls.addSpacing(6)
+        self.timeline = Timeline()
         self.timeline.setAccessibleName('录像进度')
         self.timeline.setRange(0, 1000000)
         self.timeline.sliderMoved.connect(self.preview)
@@ -156,46 +133,67 @@ class Window(ReviewMixin, QMainWindow):
         layout.addWidget(self.timeline)
         self.time = QLabel('00:00:00 / 00:00:00')
         self.time.setAccessibleName('当前时间和总时长')
-        self.time.setProperty('secondary', True)
+        self.time.setObjectName('clock')
         controls.addWidget(self.time)
         controls.addStretch()
+        self.mark_button = Button('标记回合', 'mark')
+        self.mark_button.clicked.connect(lambda: self.actions.dispatch(Action.MARK))
+        controls.addWidget(self.mark_button)
         self.speed = ComboBox()
         self.speed.setAccessibleName('播放速度')
-        self.speed.setToolTip('[ 降一档　] 升一档')
         for rate in RATES:
             self.speed.addItem(f'{rate:g}×', rate)
         self.speed.setCurrentIndex(3)
         self.speed.activated.connect(
             lambda _: self.actions.dispatch(Action.SET_RATE, self.speed.currentData()))
         controls.addWidget(self.speed)
-        layout.addLayout(controls)
+        layout.addWidget(self.transport)
         self.engine = Engine(self.video.videoSink(), self)
+        self.engine.open_started.connect(self.video.reset)
         self.loop = Loop(self.engine, self)
         self.loop.changed.connect(self.refresh)
+        self.editor_codes = set()
         self.setup_review()
         self.actions = Actions(self.engine, self.settings, self.loop, self.before_action)
         self.engine.changed.connect(self.refresh)
         QApplication.instance().installEventFilter(self)
         self.setStyleSheet(STYLE)
+        self.refresh_shortcuts()
         self.refresh()
 
     def choose_file(self):
         path, _ = QFileDialog.getOpenFileName(
             self, '打开本地录像', '', '录像 (*.mp4 *.mkv);;所有文件 (*)')
         if path:
-            if not self.guard_changes():
-                return
-            gid = None
-            if self.store:
-                try:
-                    dialog = GameDialog(self.store, self.game_id, self)
-                    if dialog.exec() != QDialog.Accepted:
-                        return
-                    gid = dialog.game_id
-                except LibraryError as error:
-                    self.notice = str(error)
-            self.open_video(path, gid)
+            self.open_local(path)
 
+    def dragEnterEvent(self, event):
+        urls = event.mimeData().urls()
+        if len(urls) == 1 and urls[0].isLocalFile() and urls[0].toLocalFile().lower().endswith(('.mp4', '.mkv')):
+            event.acceptProposedAction()
+            self.home.hint.setText('松开以打开录像')
+
+    def dragLeaveEvent(self, event):
+        self.home.hint.setText('将 MP4 或 MKV 录像拖到这里')
+
+    def dropEvent(self, event):
+        self.dragLeaveEvent(event)
+        event.acceptProposedAction()
+        self.open_local(event.mimeData().urls()[0].toLocalFile())
+
+    def open_local(self, path):
+        if not self.guard_changes():
+            return
+        gid = None
+        if self.store:
+            try:
+                dialog = GameDialog(self.store, self.game_id, self)
+                if dialog.exec() != QDialog.Accepted:
+                    return
+                gid = dialog.game_id
+            except LibraryError as error:
+                self.notice = str(error)
+        self.open_video(path, gid)
     def _load_video(self, path, game_id=None, scan_mode='link'):
         self.scanner.cancel()
         self._verified_signature = None
@@ -208,7 +206,10 @@ class Window(ReviewMixin, QMainWindow):
         self.engine.open(path)
         self._link_requested = bool(game_id)
         self.refresh()
-        self.video.setFocus()
+        if self.mode == 'edit':
+            self.annotation.setFocus()
+        else:
+            self.video.setFocus()
 
     def associate_game(self, required=False):
         if not self.store:
@@ -233,6 +234,7 @@ class Window(ReviewMixin, QMainWindow):
             elif self.selected_round:
                 self.selected_round, self.draft_revision = None, None
                 self.saved_text = ''
+                self._dirty = bool(self.annotation.toPlainText())
             self.notice = ''
             self.refresh()
             return bool(self.game_id)
@@ -265,22 +267,78 @@ class Window(ReviewMixin, QMainWindow):
         self.refresh()
 
     def show_settings(self):
-        JumpDialog(self.settings, self).exec()
-        self.video.setFocus()
+        dialog = JumpDialog(self.settings, self)
+        dialog.exec()
+        dialog.deleteLater()
+        self.refresh_shortcuts()
+        self.refresh()
+        target = {'edit': self.annotation, 'list': self.round_list, 'watch': self.video}[self.mode]
+        target.setFocus()
+
+    def refresh_shortcuts(self):
+        hint = self.settings.hint
+        self.editor_codes = {code for code, key in self.settings.shortcuts.items() if works_in_editor(key)}
+        self.home.refresh_keys(self.settings.labels)
+        if sys.platform != 'darwin':
+            self.bar.minimize.setToolTip(hint('MINIMIZE', '最小化'))
+            self.bar.maximize.setToolTip(hint('MAXIMIZE', self.bar.maximize.text()))
+            self.bar.close_button.setToolTip(hint('CLOSE', '关闭播放器'))
+        self.video.setToolTip('   ·   '.join((hint('MARK', '标记回合'), hint('TOGGLE', '播放 / 暂停'),
+                                               hint('EDIT', '切换分析输入'), hint('RESUME', '退出循环并继续播放'))))
+        for button, code, label in (
+                (self.play_button, 'TOGGLE', '播放 / 暂停'), (self.open_button, 'OPEN', '打开录像'),
+                (self.home.open, 'OPEN', '打开录像'), (self.home.games, 'GAMES', '打开比赛'),
+                (self.open_game_button, 'GAMES', '打开比赛'), (self.settings_button, 'SETTINGS', '设置'),
+                (self.list_button, 'LIST', '本场回合'), (self.save_button, 'SAVE', '保存分析'),
+                (self.relink_button, 'RELINK', '重新定位录像'), (self.cancel_mark, 'CANCEL_START', '取消起点'),
+                (self.collapse, 'COLLAPSE', '收起面板'),
+                (self.mark_button, 'MARK', '标记起点 / 终点')):
+            button.setToolTip(hint(code, label))
+        self.annotation.setToolTip(hint('EDIT', '返回看球') if 'EDIT' in self.editor_codes else '点击画面返回看球')
+        self.exit_loop.setToolTip(hint('EXIT_LOOP', '关闭循环') + '\n' + hint('RESUME', '退出循环并继续播放'))
+        for button, direction, label in ((self.back, 'BACK', '快退'), (self.forward, 'FORWARD', '快进')):
+            button.setToolTip(hint('SMALL_' + direction, f'{label} {self.settings.small_seconds} 秒') +
+                              '\n' + hint('LARGE_' + direction, f'{label} {self.settings.large_seconds} 秒'))
+        self.speed.setToolTip(hint('RATE_DOWN', '降一档') + '    ' + hint('RATE_UP', '升一档'))
+        for index, rate in enumerate(RATES):
+            self.speed.setItemData(index, hint(f'RATE_{index}', f'{rate:g}×'), Qt.ToolTipRole)
+
+    def update_loop_label(self):
+        if self.loop.interval:
+            start, end = self.loop.interval
+            seconds = (end - start) / 1_000_000
+            mark = self.settings.labels['MARK']
+            suffix = f'   ·   {mark} 新回合' if mark and self.mode == 'watch' and self.width() > 700 else ''
+            self.loop_status.setText(f'循环中   {seconds:g} 秒{suffix}')
+        else:
+            message = self.loop.message
+            if message == self.loop.START_HINT:
+                message = '已记录起点，' + self.settings.hint('MARK', '确认终点。')
+            self.loop_status.setText(message)
 
     def refresh(self):
         engine = self.engine
         self.update_review()
-        self.loop_bar.setVisible(bool(self.loop.message or self.loop.interval or self.loop.start is not None))
-        self.loop_status.setText(self.loop.message)
-        self.cancel_mark.setVisible(self.loop.start is not None)
-        self.exit_loop.setVisible(self.loop.interval is not None)
+        loop_active = bool(self.loop.message or self.loop.interval or self.loop.start is not None)
+        if loop_active:
+            self.update_loop_label()
+            self.cancel_mark.setVisible(self.loop.start is not None)
+            self.exit_loop.setVisible(self.loop.interval is not None)
+        self.loop_bar.reveal(loop_active)
         if self._link_requested and not self._hashing and engine.ready:
             self._hashing = True
             self.scanner.start(engine.source.path)
-        self.game_button.setText(self.record.data['name'][:18] if self.record else '关联比赛')
+        self.game_button.setToolTip(self.settings.hint('LINK', self.record.data['name'] if self.record else '关联比赛'))
+        viewing = bool(engine.source or self.draft or engine.loading)
+        self.home.setVisible(not viewing)
+        for widget in (self.video, self.transport, self.timeline, self.open_button,
+                       self.open_game_button, self.game_button):
+            widget.setVisible(viewing)
+        self.play_button.symbol = 'pause' if engine.playing else 'play'
         self.game_button.setEnabled(self.store is not None and not self._hashing and not self._opening_saved)
-        self.play_button.setEnabled(engine.ready)
+        for button in (self.play_button, self.back, self.forward, self.mark_button):
+            button.setEnabled(engine.ready)
+        self.mark_button.setText('标记终点' if self.loop.start is not None else '标记回合')
         self.timeline.setEnabled(engine.ready)
         self.speed.setEnabled(engine.ready)
         rate_index = RATES.index(engine.rate)
@@ -295,10 +353,9 @@ class Window(ReviewMixin, QMainWindow):
         message = engine.error or self.notice or ('正在打开本地录像…' if engine.loading else '')
         if not message and self._hashing:
             message = '正在核验录像身份，可继续播放…'
-        if not engine.source and not message:
-            message = '选择本地 MP4 或 MKV，开始看球。'
-        self.message.setText(message)
-        self.message.setVisible(bool(message))
+        if message:
+            self.message.setText(message)
+        self.feedback_bar.reveal(bool(message))
         if not self.timeline.isSliderDown():
             value = round(engine.position_us / engine.duration_us * 1000000) if engine.duration_us else 0
             if self.timeline.value() != value:
@@ -311,7 +368,41 @@ class Window(ReviewMixin, QMainWindow):
     def scrub(self):
         self.actions.dispatch(Action.SEEK, self.timeline.value() * self.engine.duration_us // 1000000)
 
+    def toggle_keyboard_focus(self):
+        if self.draft is None:
+            return
+        self.show_mode('watch' if self.mode == 'edit' else 'edit')
+
     def eventFilter(self, watched, event):
+        if watched is self.splitter and event.type() == QEvent.Resize:
+            if self.drawer.expanded and self.drawer.preferred is None and self.drawer.minimumWidth() != self.drawer.maximumWidth():
+                target = min(328, max(248, round(event.size().width() * .265)))
+                self.splitter.setSizes([event.size().width() - target - self.splitter.handleWidth(), target])
+        if watched is self.title and event.type() == QEvent.Resize:
+            name = self.engine.source.name if self.engine.source else '篮球录像'
+            self.title.setText(self.title.fontMetrics().elidedText(name, Qt.ElideMiddle, event.size().width()))
+        if watched is self.video and event.type() == QEvent.MouseButtonPress and self.mode != 'watch':
+            self.show_mode('watch')
+        if watched is self.transport and event.type() == QEvent.Resize:
+            compact = event.size().width() < 475
+            self.back.setVisible(not compact)
+            self.forward.setVisible(not compact)
+            self.mark_button.icon_only = compact
+            self.mark_button.updateGeometry()
+        if watched is self.workspace and sys.platform != 'darwin' and not self.isMaximized():
+            if event.type() in (QEvent.MouseMove, QEvent.MouseButtonPress):
+                x, y = event.position().toPoint().toTuple()
+                side = Qt.LeftEdge if x < 5 else Qt.RightEdge if x >= self.width()-5 else Qt.Edge(0)
+                end = Qt.TopEdge if y < 5 else Qt.BottomEdge if y >= self.height()-5 else Qt.Edge(0)
+                if side and end:
+                    cursor = Qt.SizeFDiagCursor if (x < 5) == (y < 5) else Qt.SizeBDiagCursor
+                else:
+                    cursor = Qt.SizeHorCursor if side else Qt.SizeVerCursor if end else Qt.ArrowCursor
+                self.workspace.setCursor(cursor)
+                if event.type() == QEvent.MouseButtonPress and event.button() == Qt.LeftButton and (side or end):
+                    return self.windowHandle().startSystemResize(side | end)
+            elif event.type() == QEvent.Leave:
+                self.workspace.unsetCursor()
         if event.type() == QEvent.InputMethod:
             self.composing = bool(event.preeditString())
         if event.type() == QEvent.KeyPress:
@@ -319,16 +410,64 @@ class Window(ReviewMixin, QMainWindow):
             focus = app.focusWidget()
             if not self.isActiveWindow() or app.activeModalWidget() or app.activePopupWidget() or self.composing:
                 return False
-            if isinstance(focus, (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox)):
+            code = self.settings.commands.get(portable(event))
+            if not code:
                 return False
-            action = key_action(event.key(), event.modifiers())
-            if action is not None:
-                if not event.isAutoRepeat() or action in (Action.SMALL_BACK, Action.SMALL_FORWARD,
-                                                          Action.LARGE_BACK, Action.LARGE_FORWARD):
-                    self.actions.dispatch(action)
-                event.accept()
-                return True
+            typing = isinstance(focus, (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox))
+            if (typing or self.mode == 'edit') and not editor_key(event):
+                return False
+            if self.mode == 'list' and event.key() in (Qt.Key_Up, Qt.Key_Down, Qt.Key_Enter, Qt.Key_Return):
+                return False
+            if self.mode == 'list' and code in PLAYBACK and not editor_key(event):
+                return False
+            if not event.isAutoRepeat() or code in JUMPS:
+                self.run_shortcut(code)
+            event.accept()
+            return True
         return super().eventFilter(watched, event)
+
+    def run_shortcut(self, code):
+        if code in PLAYBACK:
+            if code == 'MARK' and not self.engine.ready:
+                return
+            if code == 'CANCEL_START' and self.loop.start is None:
+                return
+            if code == 'EXIT_LOOP' and self.loop.interval is None:
+                return
+            self.actions.dispatch(PLAYBACK[code])
+        elif code.startswith('RATE_'):
+            self.actions.dispatch(Action.SET_RATE, RATES[int(code[5:])])
+        elif code == 'RESUME':
+            if self.loop.interval is not None:
+                self.actions.dispatch(Action.EXIT_LOOP)
+                self.engine.set_playing(True)
+        elif code == 'EDIT':
+            self.toggle_keyboard_focus()
+        elif code == 'COLLAPSE':
+            if self.mode != 'watch':
+                self.show_mode('watch')
+        elif code == 'SAVE':
+            if self.draft and self.save_button.isEnabled():
+                self.save_annotation()
+        elif code == 'LIST':
+            if self.list_button.isVisible():
+                self.list_button.click()
+        elif code == 'OPEN':
+            self.choose_file()
+        elif code == 'GAMES' and self.store:
+            self.choose_game()
+        elif code == 'LINK' and self.game_button.isVisible() and self.game_button.isEnabled():
+            self.associate_game()
+        elif code == 'RELINK' and self.selected_round and not self.engine.ready:
+            self.relink_video()
+        elif code == 'SETTINGS':
+            self.show_settings()
+        elif code == 'MINIMIZE':
+            self.showMinimized()
+        elif code == 'MAXIMIZE':
+            self.bar.toggle_size()
+        elif code == 'CLOSE':
+            self.close()
 
     def closeEvent(self, event):
         if not self.guard_changes():

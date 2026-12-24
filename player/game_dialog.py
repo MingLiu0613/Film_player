@@ -1,10 +1,10 @@
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QFormLayout, QLineEdit, QLabel, QDialogButtonBox
+from PySide6.QtWidgets import QFormLayout, QLineEdit, QLabel
 from .library import LibraryError
-from .theme import form_spacing, ComboBox
+from .theme import Dialog, form_spacing, ComboBox
 
 
-class GameDialog(QDialog):
+class GameDialog(Dialog):
     def __init__(self, store, current=None, parent=None, required=False):
         super().__init__(parent)
         self.store, self.game_id, self.revision = store, current, None
@@ -12,6 +12,7 @@ class GameDialog(QDialog):
         self.setMinimumWidth(400)
         layout = QFormLayout(self)
         form_spacing(layout)
+        self.add_header(layout)
         self.choice = ComboBox()
         self.choice.setSizeAdjustPolicy(ComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.choice.setMinimumContentsLength(12)
@@ -34,12 +35,7 @@ class GameDialog(QDialog):
         self.feedback.setWordWrap(True)
         self.feedback.setTextFormat(Qt.PlainText)
         layout.addRow(self.feedback)
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        buttons.button(QDialogButtonBox.Ok).setText('确定')
-        buttons.button(QDialogButtonBox.Cancel).setText('取消')
-        buttons.accepted.connect(self.save)
-        buttons.rejected.connect(self.reject)
-        layout.addRow(buttons)
+        layout.addRow(self.action_buttons('确定', self.save))
         self.choice.currentIndexChanged.connect(self.changed)
         if current in self.records:
             self.choice.setCurrentIndex(self.choice.findData(current))

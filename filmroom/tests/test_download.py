@@ -5,7 +5,7 @@ import json
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import download
 
@@ -16,6 +16,86 @@ MAGNET = (
     "Boston%20Celtics%20%40%20Philadelphia%2076ers%20%5BHD%5D"
 )
 TEST_ROOT = Path(__file__).resolve().parents[1] / "synthetic-test-root"
+
+
+class DownloadRetryTests(unittest.TestCase):
+    def setUp(self):
+        self.retry = download.DownloadRetry()
+        self.torrent = Mock()
+        self.torrent.torrent_file.return_value.priv.return_value = False
+        self.status = SimpleNamespace(state="downloading_metadata", paused=False,
+                                      has_metadata=False, total_wanted_done=0)
+
+    def tick(self, *times):
+        with patch.object(download, "log"):
+            for now in times:
+                self.retry.check(self.torrent, self.status, now)
+
+    def test_backoff_and_cap(self):
+        self.tick(0, 89)
+        self.torrent.force_reannounce.assert_not_called()
+        self.tick(90, 91, 269, 270, 630, 1350, 2249, 2250, 3150)
+        self.assertEqual(self.torrent.force_reannounce.call_count, 6)
+        self.assertEqual(self.torrent.force_dht_announce.call_count, 6)
+
+    def test_metadata_gives_first_piece_a_fresh_deadline(self):
+        self.tick(0, 89)
+        self.status.state = "downloading"
+        self.status.has_metadata = True
+        self.tick(90, 179)
+        self.torrent.force_reannounce.assert_not_called()
+        self.tick(180)
+        self.status.total_wanted_done = 16384
+        self.tick(181, 480)
+        self.torrent.force_reannounce.assert_called_once()
+        self.torrent.force_dht_announce.assert_called_once()
+
+    def test_resumed_download_stalls_then_recovers_and_stalls_again(self):
+        self.status.state = "downloading"
+        self.status.has_metadata = True
+        self.status.total_wanted_done = 100
+        self.tick(0, 299)
+        self.torrent.force_reannounce.assert_not_called()
+        self.tick(300, 899, 900, 1799, 1800)
+        self.assertEqual(self.torrent.force_reannounce.call_count, 3)
+        self.status.total_wanted_done += 1
+        self.tick(1801, 2100)
+        self.assertEqual(self.torrent.force_reannounce.call_count, 3)
+        with patch.object(download, "log") as log:
+            self.retry.check(self.torrent, self.status, 2101)
+            self.assertIn("stall_retry stage=downloading downloaded=101 attempt=1", log.call_args.args[0])
+        self.assertEqual(self.torrent.force_dht_announce.call_count, 4)
+
+    def test_slow_progress_and_pause_reset_timer(self):
+        self.status.state = "downloading"
+        self.status.has_metadata = True
+        for i in range(10):
+            self.status.total_wanted_done = i + 1
+            self.tick(i * 299)
+        self.status.paused = True
+        self.tick(2700, 5000)
+        self.status.paused = False
+        self.tick(5100, 5399)
+        self.torrent.force_reannounce.assert_not_called()
+        self.tick(5400)
+        self.torrent.force_reannounce.assert_called_once()
+
+    def test_paused_or_checking_does_not_retry(self):
+        self.tick(0)
+        self.status.paused = True
+        self.tick(100, 500)
+        self.status.paused = False
+        self.status.state = "checking_files"
+        self.tick(600, 900)
+        self.torrent.force_reannounce.assert_not_called()
+
+    def test_private_torrent_skips_dht(self):
+        self.status.state = "downloading"
+        self.status.has_metadata = True
+        self.torrent.torrent_file.return_value.priv.return_value = True
+        self.tick(0, 90)
+        self.torrent.force_reannounce.assert_called_once()
+        self.torrent.force_dht_announce.assert_not_called()
 
 
 class DownloadPlanningTests(unittest.TestCase):

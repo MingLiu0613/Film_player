@@ -3,13 +3,14 @@
 Qt's position/seek boundary has millisecond resolution. No wall-clock or speed
 conversion belongs here. P1 must use presented_position_us for frame marks.
 """
-import os
 from dataclasses import dataclass
 from pathlib import Path
 
-os.environ['QT_MEDIA_BACKEND'] = 'ffmpeg'
+from .media_backend import configure_media_backend
 from PySide6.QtCore import QObject, Signal, QTimer, QUrl
 from PySide6.QtMultimedia import QAudioOutput, QMediaDevices, QMediaPlayer, QMediaMetaData
+
+_media_dll_directory = configure_media_backend()
 
 
 @dataclass(frozen=True)
@@ -207,7 +208,13 @@ class Engine(QObject):
 
     def seek_absolute(self, position_us, immediate=False):
         if self.ready:
-            self._target = min(self.duration_us, max(0, int(position_us))) // 1000 * 1000
+            target = min(self.duration_us, max(0, int(position_us))) // 1000 * 1000
+            # A no-op seek need not emit a frame. Never skip an in-flight
+            # seek or rely on the media clock alone to acknowledge a frame.
+            if (not self.seeking and self.media.playbackState() == QMediaPlayer.PausedState
+                    and target == self.position_us == self.presented_position_us):
+                return
+            self._target = target
             self._seek_timer.start()
             if immediate:
                 self._flush_seek()

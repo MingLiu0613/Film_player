@@ -1,5 +1,6 @@
 """Real Qt/FFmpeg integration tests, traceable to features/playback.feature."""
 import os
+import sys
 import time
 import unittest
 from pathlib import Path
@@ -49,6 +50,16 @@ class PlaybackTests(unittest.TestCase):
         self.engine.open(path)
         wait(lambda: self.engine.ready or bool(self.engine.error))
         self.assertFalse(self.engine.error)
+
+    @unittest.skipUnless(sys.platform == 'win32', 'Windows Qt plugin selection')
+    def test_windows_uses_ffmpeg_plugin_for_video(self):
+        import ctypes
+        self.open('h264-silent.mp4')
+        get_module = ctypes.windll.kernel32.GetModuleHandleW
+        get_module.argtypes = [ctypes.c_wchar_p]
+        get_module.restype = ctypes.c_void_p
+        self.assertTrue(get_module('ffmpegmediaplugin.dll'), 'Qt did not load its FFmpeg backend')
+        self.assertFalse(get_module('windowsmediaplugin.dll'), 'Qt fell back to Windows Media')
 
     def test_four_baseline_container_codec_combinations(self):
         for name in ('h264-aac.mp4', 'h264-silent.mp4', 'h264-aac.mkv', 'h264-silent.mkv'):

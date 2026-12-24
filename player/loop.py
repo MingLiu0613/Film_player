@@ -3,6 +3,7 @@ from PySide6.QtCore import QObject, Signal
 
 
 class Loop(QObject):
+    START_HINT = '已记录起点，请确认终点。'
     changed = Signal()
     began = Signal()
     completed = Signal(object, object)  # Source microseconds exceed Qt's 32-bit int.
@@ -27,7 +28,7 @@ class Loop(QObject):
         elif self.start is None or self.interval:
             self.interval = None
             self.start = self.engine.presented_position_us
-            self.message = '已记录起点，再按 M 确认终点。'
+            self.message = self.START_HINT
             self.began.emit()
         else:
             end = self.engine.presented_position_us
@@ -45,7 +46,7 @@ class Loop(QObject):
             self.changed.emit()
             return False
         self.start, self.interval = None, (start, end)
-        self.message = '循环中 · M 开始新回合'
+        self.message = '循环中'
         self.engine.seek_absolute(start, immediate=True)
         self.engine.set_playing(True)
         self.changed.emit()

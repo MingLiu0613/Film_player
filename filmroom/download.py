@@ -25,6 +25,8 @@ TRACKERS = (
     "udp://tracker.torrent.eu.org:451/announce",
     "udp://open.demonii.com:1337/announce",
     "udp://exodus.desync.com:6969/announce",
+    "https://bt.t-ru.org/ann?magnet",
+    "https://tracker.opentrackr.org:443/announce",
 )
 RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
             *(f"LPT{i}" for i in range(1, 10))}
@@ -139,6 +141,38 @@ def handle_signal(_signal, _frame) -> None:
     STOPPING = True
 
 
+class DownloadRetry:
+    """Refresh peer discovery on startup and when wanted bytes stall."""
+
+    def __init__(self):
+        self.stage = None
+        self.best_done = 0
+
+    def check(self, torrent, status, now):
+        stage = str(status.state)
+        if status.paused or stage not in ("downloading_metadata", "downloading"):
+            self.stage = None
+            return
+        done = status.total_wanted_done if status.has_metadata else 0
+        # Ignore duplicate traffic and temporary drops during piece verification.
+        if stage != self.stage or done > self.best_done:
+            self.stage = stage
+            self.best_done = done
+            self.delay = 300 if done else 90
+            self.deadline = now + self.delay
+            self.attempt = 0
+        if now < self.deadline:
+            return
+        self.attempt += 1
+        torrent.force_reannounce()
+        if not status.has_metadata or not torrent.torrent_file().priv():
+            torrent.force_dht_announce()
+        self.delay = min(self.delay * 2, 900)
+        self.deadline = now + self.delay
+        event = "stall_retry" if self.best_done else "startup_retry"
+        log(f"{event} stage={stage} downloaded={done} attempt={self.attempt} next_seconds={self.delay}")
+
+
 def run_worker(folder: Path) -> int:
     folder = folder.resolve()
     if folder.parent != ROOT.resolve():
@@ -167,13 +201,15 @@ def run_worker(folder: Path) -> int:
     params.save_path = str(folder)
     params.storage_mode = lt.storage_mode_t.storage_mode_sparse
     params.trackers = list(dict.fromkeys(list(params.trackers) + list(TRACKERS)))
-    session = lt.session()
-    session.apply_settings({
+    session = lt.session({
+        "announce_to_all_trackers": True,
+        "announce_to_all_tiers": True,
         "alert_mask": lt.alert.category_t.all_categories,
         "download_rate_limit": 0,
         "upload_rate_limit": 0,
     })
     torrent = session.add_torrent(params)
+    retry = DownloadRetry()
     log(f"started libtorrent={lt.version} info_hash={task['info_hash']}")
     last_report = 0.0
     last_save = time.monotonic()
@@ -211,6 +247,7 @@ def run_worker(folder: Path) -> int:
                 log("download_complete")
                 result = "completed"
                 break
+            retry.check(torrent, status, now)
             if status.has_metadata and now - last_save >= 120 and not pending_save:
                 torrent.save_resume_data(lt.save_resume_flags_t.save_info_dict)
                 pending_save = True

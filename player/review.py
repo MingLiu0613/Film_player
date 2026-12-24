@@ -1,12 +1,14 @@
 """Draft editing and recovery orchestration; playback remains in Engine/Loop."""
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QLabel, QPushButton, QPlainTextEdit,
-                               QMessageBox, QFileDialog, QDialog, QComboBox, QDialogButtonBox,
-                               QListWidget, QListWidgetItem)
-from PySide6.QtGui import QColor
+from PySide6.QtCore import Qt, QSize
+from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPlainTextEdit,
+                               QMessageBox, QFileDialog, QDialog, QComboBox,
+                               QListWidget, QListWidgetItem, QGraphicsOpacityEffect, QStyledItemDelegate, QStyle)
+from PySide6.QtGui import QColor, QPainter
 from .library import Round, Store, LibraryError
 from .actions import Action
-from .theme import ComboBox
+from .theme import Dialog, ComboBox
+from .controls import Button, tween
+from .motion import Drawer
 
 
 def interval_text(round_value):
@@ -16,6 +18,41 @@ def interval_text(round_value):
     return f'{fmt(round_value.start_time)} — {fmt(round_value.end_time)}'
 
 
+class RoundDelegate(QStyledItemDelegate):
+    """Show the first line of the note above its precise time span."""
+
+    def sizeHint(self, option, index):
+        return QSize(160, 58 if index.data(Qt.UserRole) else 34)
+
+    def paint(self, painter, option, index):
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        rect = option.rect.adjusted(1, 2, -1, -2)
+        inner = rect.adjusted(9, 0, -9, 0)
+        is_round = bool(index.data(Qt.UserRole))
+        selected = option.state & QStyle.State_Selected
+        if is_round and (selected or option.state & QStyle.State_MouseOver):
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor('#e8e8e2' if selected else '#f3f3ef'))
+            painter.drawRoundedRect(rect, 8, 8)
+        font = option.font
+        if is_round:
+            font.setPixelSize(14)
+            font.setBold(bool(selected))
+            painter.setFont(font)
+            painter.setPen(QColor('#282825'))
+            label = painter.fontMetrics().elidedText(index.data(Qt.UserRole + 1), Qt.ElideRight, inner.width())
+            painter.drawText(inner.adjusted(0, 4, 0, -22), Qt.AlignVCenter, label)
+            inner.adjust(0, 24, 0, -2)
+        font.setPixelSize(12)
+        font.setBold(False)
+        painter.setFont(font)
+        painter.setPen(QColor('#676761'))
+        text = painter.fontMetrics().elidedText(index.data(), Qt.ElideMiddle, inner.width())
+        painter.drawText(inner, Qt.AlignVCenter, text)
+        painter.restore()
+
+
 class ReviewMixin:
     def setup_review(self):
         self.draft = self.selected_round = self._opening_saved = None
@@ -23,66 +60,144 @@ class ReviewMixin:
         self.draft_revision = None
         self._save_when_ready = False
         self._scan_mode = 'link'
+        self.mode = 'watch'
+        self._dirty = False
+        self.edit_button = Button('写分析', 'edit', 'secondary')
+        self.edit_button.clicked.connect(self.toggle_keyboard_focus)
+        self.list_button = Button('本场回合', 'list', icon_only=True)
+        self.list_button.clicked.connect(lambda: self.show_mode('watch' if self.mode == 'list' else 'list'))
+        self.bar.row.insertWidget(3, self.edit_button)
+        self.bar.row.insertWidget(4, self.list_button)
         self.review_panel = QWidget()
         self.review_panel.setObjectName('reviewPanel')
-        self.review_panel.setMinimumWidth(260)
         column = QVBoxLayout(self.review_panel)
-        column.setContentsMargins(16, 16, 16, 16)
+        column.setContentsMargins(12, 10, 12, 12)
         column.setSpacing(12)
+        head = QHBoxLayout()
+        self.analysis_title = QLabel('回合分析')
         self.list_title = QLabel('本场回合')
-        self.list_title.setProperty('section', True)
-        column.addWidget(self.list_title)
+        for title in (self.analysis_title, self.list_title):
+            title.setProperty('section', True)
+            head.addWidget(title)
+        head.addStretch()
+        self.status = QLabel()
+        self.status.setObjectName('draftStatus')
+        head.addWidget(self.status)
+        self.collapse = Button('收起面板', 'panel', icon_only=True, height=30)
+        self.collapse.clicked.connect(lambda: self.show_mode('watch'))
+        head.addWidget(self.collapse)
+        column.addLayout(head)
+        self.body = QWidget()
+        body = QVBoxLayout(self.body)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(12)
+        self.body_fade = QGraphicsOpacityEffect(self.body)
+        self.body_fade.setOpacity(1.)
+        self.body.setGraphicsEffect(self.body_fade)
+        self.fade = tween(self, self.body_fade.setOpacity)
+        column.addWidget(self.body, 1)
         self.round_list = QListWidget()
         self.round_list.setAccessibleName('本场回合列表')
-        self.round_list.setMinimumHeight(100)
-        self.round_list.setMaximumHeight(180)
+        self.round_list.setItemDelegate(RoundDelegate(self.round_list))
+        self.round_list.setVerticalScrollMode(QListWidget.ScrollPerPixel)
+        self.round_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.round_list.itemClicked.connect(self.choose_round_item)
         self.round_list.itemActivated.connect(self.choose_round_item)
-        column.addWidget(self.round_list)
+        body.addWidget(self.round_list, 1)
         self._list_signature = self._list_selection = None
-        self.analysis_title = QLabel('回合分析')
-        self.analysis_title.setProperty('section', True)
-        column.addWidget(self.analysis_title)
         self.interval_label = QLabel()
-        self.interval_label.setWordWrap(True)
-        self.interval_label.setProperty('secondary', True)
-        column.addWidget(self.interval_label)
+        self.interval_label.setObjectName('interval')
+        self.interval_label.setAlignment(Qt.AlignCenter)
+        body.addWidget(self.interval_label)
         self.annotation = QPlainTextEdit()
         self.annotation.setAccessibleName('回合分析文本')
         self.annotation.setPlaceholderText('写下这一回合的分析…')
-        self.annotation.textChanged.connect(self.update_review)
-        column.addWidget(self.annotation, 1)
-        self.save_button = QPushButton('保存分析')
-        self.save_button.setProperty('primary', True)
+        self.annotation.textChanged.connect(self.annotation_changed)
+        body.addWidget(self.annotation, 1)
+        self.keyboard_hint = QLabel()
+        self.keyboard_hint.setWordWrap(True)
+        self.keyboard_hint.setObjectName('hint')
+        self.keyboard_hint.setAccessibleName('键盘模式与快捷键')
+        body.addWidget(self.keyboard_hint)
+        self.save_button = Button('保存分析', 'check', 'primary', height=40)
         self.save_button.clicked.connect(self.save_annotation)
-        column.addWidget(self.save_button)
-        self.relink_button = QPushButton('重新定位录像')
+        body.addWidget(self.save_button)
+        self.relink_button = Button('重新定位录像', 'folder', 'secondary')
         self.relink_button.clicked.connect(lambda: self.relink_video())
-        column.addWidget(self.relink_button)
-        self.splitter.addWidget(self.review_panel)
+        body.addWidget(self.relink_button)
+        self.drawer = Drawer(self.review_panel, self.splitter)
         self.splitter.setStretchFactor(0, 1)
-        self.splitter.setSizes([780, 320])
+        self.splitter.setStretchFactor(1, 0)
         self.loop.began.connect(self.clear_draft)
-        self.loop.completed.connect(lambda start, end: self.set_draft(Round(start, end)))
+        self.loop.completed.connect(self.begin_annotation)
+        self.update_review()
+
+    def begin_annotation(self, start, end):
+        self.set_draft(Round(start, end))
+        self.show_mode('edit')
+
+    def show_mode(self, mode):
+        if mode == 'edit' and not self.draft:
+            return
+        previous = self.mode
+        self.mode = mode
+        self.update_loop_label()
+        if mode != 'watch':
+            editing = mode == 'edit'
+            for widget in (self.analysis_title, self.annotation, self.interval_label,
+                           self.keyboard_hint, self.save_button):
+                widget.setVisible(editing)
+            for widget in (self.list_title, self.round_list):
+                widget.setVisible(not editing)
+            if previous != mode and previous != 'watch':
+                self.fade.stop()
+                self.fade.setDuration(180)
+                self.fade.setStartValue(.1)
+                self.fade.setEndValue(1.)
+                self.fade.start()
+        self.drawer.reveal(mode != 'watch')
+        self.update_review()
+        target = {'edit': self.annotation, 'list': self.round_list, 'watch': self.video}[mode]
+        target.setFocus(Qt.ShortcutFocusReason)
+
+    def update_keyboard_hint(self, *_):
+        editing = self.mode == 'edit'
+        mode = '分析输入' if editing else '播放快捷键'
+        switch = self.settings.hint('EDIT', '返回看球' if editing else '写分析')
+        resume = self.settings.hint('RESUME', '退出循环并继续播放')
+        if editing and 'EDIT' not in self.editor_codes:
+            switch = '点击画面返回看球'
+        if editing and 'RESUME' not in self.editor_codes:
+            resume = '返回看球后' + resume if self.settings.labels['RESUME'] else ''
+        self.keyboard_hint.setText(f'{mode}   ·   {switch}\n{resume}'.rstrip())
+
+    def annotation_changed(self):
+        self._dirty = self.annotation.toPlainText() != self.saved_text
         self.update_review()
 
     @property
     def dirty(self):
-        return self.draft is not None and self.annotation.toPlainText() != self.saved_text
+        return self.draft is not None and self._dirty
 
     def update_review(self):
         active = self.draft is not None
         has_rounds = bool(self.record and any(s['rounds'] for s in self.record.data['sources']))
         self.update_round_list()
-        self.review_panel.setVisible(active or has_rounds)
-        self.round_list.setVisible(has_rounds)
-        self.list_title.setVisible(has_rounds)
-        for widget in (self.annotation, self.save_button, self.analysis_title, self.interval_label):
-            widget.setVisible(active)
+        self.edit_button.setVisible(active)
+        self.list_button.setVisible(has_rounds)
+        editing = self.mode == 'edit'
+        self.edit_button.symbol = 'panel' if editing else 'edit'
+        label = '返回看球' if editing else '继续写' if self.dirty else '写分析'
+        key = self.settings.labels['EDIT'] if not editing or 'EDIT' in self.editor_codes else ''
+        self.edit_button.setText(f'{label}   {key}' if key and len(key) <= 8 else label)
+        self.update_keyboard_hint()
+        self.edit_button.setToolTip(self.keyboard_hint.text())
         self.annotation.setEnabled(active)
         self.save_button.setEnabled(active and self.store is not None and not self._save_when_ready)
         self.interval_label.setText(interval_text(self.draft) if active else '')
-        self.analysis_title.setText('回合分析 · 未保存' if self.dirty else '回合分析')
+        self.status.setText('未保存' if self.dirty else '' if self.selected_round else '新回合')
+        self.save_button.setText('已保存' if self.selected_round and not self.dirty else '保存分析')
+        self.status.setVisible(editing)
         self.relink_button.setVisible(bool(self.selected_round) and not self.engine.ready)
 
     def update_round_list(self):
@@ -95,12 +210,15 @@ class ReviewMixin:
                         continue
                     header = QListWidgetItem(source['name'])
                     header.setFlags(Qt.NoItemFlags)
-                    header.setForeground(QColor('#bfc8cd'))
+                    header.setToolTip(source['name'])
                     self.round_list.addItem(header)
                     for index, value in sorted(enumerate(source['rounds']), key=lambda pair: (pair[1]['start_time'], pair[0])):
                         item = QListWidgetItem(interval_text(Round(**value)))
                         item.setData(Qt.UserRole, (self.game_id, source['source_id'], index))
-                        item.setToolTip(source['name'])
+                        excerpt = value['annotate'][:180].strip().partition('\n')[0] or '未填写分析'
+                        item.setData(Qt.UserRole + 1, excerpt)
+                        item.setData(Qt.AccessibleTextRole, excerpt + ' ' + item.text())
+                        item.setToolTip(source['name'] + '\n' + item.text() + '\n' + value['annotate'][:180])
                         self.round_list.addItem(item)
             self._list_signature = signature
             self._list_selection = object()
@@ -116,14 +234,18 @@ class ReviewMixin:
     def choose_round_item(self, item):
         selection = item.data(Qt.UserRole)
         if selection is not None:
-            self.open_round(*selection)
+            if self.open_round(*selection):
+                self.show_mode('edit')
             self._list_selection = object()
             self.update_round_list()
 
     def clear_draft(self):
+        if self.mode != 'watch':
+            self.show_mode('watch')
         self.draft = self.selected_round = None
         self.draft_revision = None
         self.saved_text = ''
+        self._dirty = False
         self._save_when_ready = False
         self.annotation.setReadOnly(False)
         self.annotation.clear()
@@ -133,6 +255,7 @@ class ReviewMixin:
         self.draft, self.selected_round, self.draft_revision = value, selection, revision
         self.annotation.setPlainText(value.annotate)
         self.saved_text = self.annotation.toPlainText()
+        self._dirty = False
         self.update_review()
 
     def ask_unsaved(self):
@@ -190,8 +313,15 @@ class ReviewMixin:
         try:
             index = self.store.save_round(self.game_id, self.source_id, value, index, self.draft_revision)
             self.record = self.store.load(self.game_id)
-            self.set_draft(value, (self.game_id, self.source_id, index), self.record.revision)
-            self.notice = '分析已保存。'
+            # Keep the editor document (cursor, selection and undo stack) alive on save.
+            self.draft = value
+            self.selected_round = (self.game_id, self.source_id, index)
+            self.draft_revision = self.record.revision
+            self.saved_text = self.annotation.toPlainText()
+            self._dirty = False
+            self.notice = ''
+            if self.mode == 'edit':
+                self.annotation.setFocus(Qt.ShortcutFocusReason)
             self._save_when_ready = False
             self.annotation.setReadOnly(False)
             self.refresh()
@@ -223,24 +353,20 @@ class ReviewMixin:
                 self.notice = '尚无比赛，请先打开录像并关联比赛。'
                 self.refresh()
                 return
-            dialog = QDialog(self)
+            dialog = Dialog(self)
             dialog.setWindowTitle('打开比赛')
             dialog.setMinimumWidth(400)
             layout = QVBoxLayout(dialog)
             layout.setContentsMargins(20, 20, 20, 20)
             layout.setSpacing(12)
+            dialog.add_header(layout)
             choice = ComboBox()
             choice.setSizeAdjustPolicy(ComboBox.AdjustToMinimumContentsLengthWithIcon)
             choice.setMinimumContentsLength(12)
             for record in records:
                 choice.addItem(record.data['name'], record.game_id)
             layout.addWidget(choice)
-            buttons = QDialogButtonBox(QDialogButtonBox.Open | QDialogButtonBox.Cancel)
-            buttons.button(QDialogButtonBox.Open).setText('打开')
-            buttons.button(QDialogButtonBox.Cancel).setText('取消')
-            buttons.accepted.connect(dialog.accept)
-            buttons.rejected.connect(dialog.reject)
-            layout.addWidget(buttons)
+            layout.addWidget(dialog.action_buttons('打开', dialog.accept))
             if dialog.exec() == QDialog.Accepted:
                 self.open_game(choice.currentData())
         except LibraryError as error:
@@ -289,6 +415,8 @@ class ReviewMixin:
             self._load_video(source['locator'], game_id, scan_mode='saved')
             self.source_id = source_id  # Offline editing uses the stored source identity.
             self.set_draft(value, self._opening_saved, record.revision)
+            if self.engine.error:
+                self.show_mode('edit')
             self.refresh()
             return True
         except (LibraryError, IndexError) as error:

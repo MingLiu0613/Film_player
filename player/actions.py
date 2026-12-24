@@ -1,6 +1,5 @@
 """One action entry point shared by controls and exact keyboard chords."""
 from enum import Enum, auto
-from PySide6.QtCore import Qt
 
 RATES = (.25, .5, .75, 1.0, 1.25, 1.5, 2.0, 3.0)
 
@@ -18,18 +17,6 @@ class Action(Enum):
     MARK = auto()
     CANCEL_START = auto()
     EXIT_LOOP = auto()
-
-
-def key_action(key, modifiers):
-    if modifiers == Qt.NoModifier and key == Qt.Key_Space:
-        return Action.TOGGLE
-    if modifiers == Qt.NoModifier:
-        return {Qt.Key_Left: Action.SMALL_BACK, Qt.Key_Right: Action.SMALL_FORWARD,
-                Qt.Key_BracketLeft: Action.RATE_DOWN, Qt.Key_BracketRight: Action.RATE_UP,
-                Qt.Key_M: Action.MARK}.get(key)
-    if modifiers == Qt.ShiftModifier:
-        return {Qt.Key_Left: Action.LARGE_BACK, Qt.Key_Right: Action.LARGE_FORWARD}.get(key)
-    return None
 
 
 class Actions:
